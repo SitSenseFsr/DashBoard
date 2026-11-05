@@ -1,0 +1,62 @@
+# posture-server
+
+FastAPI 서버. `seat-firmware`가 보낸 프레임을 받아 착석 여부와 자세를 판단하고, 지속시간과 알림을 관리하며, SQLite에 저장한다. `dashboard`에 REST와 WebSocket을 제공하고, `posture-eval`에 CLI를 제공한다.
+
+## 책임 경계
+
+이 앱이 하는 일:
+
+- 프레임 수신과 검증, 1초 중앙값 집계, 0~1 정규화, 착석 판단.
+- Calibration(30초씩 3회)과 개인 Baseline 생성.
+- 압력 특징값 f1~f5와 Baseline 대비 변화량 계산, 입력 구성 A, B, C 생성.
+- 모델 추론, 최근 5회 다수결 안정화.
+- 기준 자세 이탈 지속시간 측정과 알림 판단, 진동 명령 송신.
+- 자세 분류 체계의 원본 정의. 다른 앱은 이 정의를 따른다.
+
+이 앱이 하지 않는 일:
+
+- 모델 학습과 모델 비교. `posture-eval`이 맡는다.
+- 화면 표시. `dashboard`가 맡는다.
+
+## 공개 인터페이스
+
+| 인터페이스 | 쓰는 앱 | 명세 위치 |
+| --- | --- | --- |
+| REST API(OpenAPI) | `dashboard` | 코드에서 생성 |
+| WebSocket 실시간 스트림 | `dashboard` | `contracts/` |
+| `export-features` CLI. 원본 프레임과 54차원 특징을 내보낸다 | `posture-eval` | `contracts/` |
+| `replay` CLI. 저장된 세션을 다시 분석해 초 단위 판단과 알림을 내보낸다 | `posture-eval` | `contracts/` |
+| 모델 아티팩트 형식. 이 앱이 읽을 수 있는 형식을 정의한다 | `posture-eval`이 생성 | `contracts/` |
+
+이 앱이 쓰는 외부 인터페이스는 `seat-firmware`의 시리얼 프로토콜 하나다.
+
+## 폴더
+
+| 경로 | 내용 |
+| --- | --- |
+| `contracts/` | 이 앱이 공개하는 형식의 명세 |
+| `seeds/` | SensorLayout 초기값. 센서 ID, 좌판 또는 등받이, 좌우, 전후, 좌표 |
+| `src/posture_server/sensors/` | 센서 ID, 프레임 타입, 1초 집계, 정규화, 착석 판단 |
+| `src/posture_server/baseline/` | Calibration 절차, 센서와 특징값의 평균과 표준편차, 활성 Baseline |
+| `src/posture_server/features/` | f1~f5, 변화량, 입력 구성 A, B, C |
+| `src/posture_server/posture/` | 자세 분류 체계, 모델 로드와 추론, 다수결 안정화 |
+| `src/posture_server/episodes/` | 이탈 지속시간과 알림 상태 머신. PostureEpisode와 AlertEvent를 만든다 |
+| `src/posture_server/sessions/` | 세션 수명주기. calibration, 측정, 학습 데이터 수집 |
+| `src/posture_server/adapters/serial/` | 프레임 파싱과 검증, 재연결, 진동 명령 송신, 녹화 파일 재생 |
+| `src/posture_server/adapters/db/` | SQLite 스키마, 마이그레이션, 조회 |
+| `src/posture_server/adapters/http/` | REST 라우터, WebSocket, 요청과 응답 스키마 |
+| `src/posture_server/cli/` | `replay`, `export-features`, `simulate` |
+| `tests/` | 테스트 |
+
+도메인 폴더(`sensors/`부터 `sessions/`까지)는 FastAPI와 SQLite를 import하지 않는다. 외부 입력 검증은 `adapters/`에서만 한다.
+
+## 실행 방법
+
+아직 없다. `pyproject.toml`과 `uv.lock`을 이 폴더에 만든 뒤 실행 명령과 테스트 명령을 여기에 적는다. 하드웨어 없이 개발할 때는 `simulate`가 녹화 파일로 프레임을 재생한다.
+
+## 열린 결정
+
+- 자세 분류 체계. 요구사항 명세서는 자리 비움을 포함해 7가지, 상세설계서 4.1은 P0~P5 6가지를 쓴다.
+- 실행 위치. 요구사항 명세서는 Raspberry Pi, 상세설계서는 PC로 쓴다.
+- `dashboard` 정적 빌드를 이 서버가 서빙할지 여부.
+- 학습 데이터 수집 세션을 나타내는 `Session.mode` 값.
