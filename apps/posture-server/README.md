@@ -2,6 +2,8 @@
 
 FastAPI 서버. `seat-firmware`가 보낸 프레임을 받아 착석 여부와 자세를 판단하고, 지속시간과 알림을 관리하며, SQLite에 저장한다. `dashboard`에 REST와 WebSocket을 제공하고, `posture-eval`에 CLI를 제공한다.
 
+PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 이 PC에 연결한다. 요구사항 명세서가 적은 Raspberry Pi는 쓰지 않는다.
+
 ## 책임 경계
 
 이 앱이 하는 일:
@@ -57,6 +59,5 @@ FastAPI 서버. `seat-firmware`가 보낸 프레임을 받아 착석 여부와 �
 ## 열린 결정
 
 - 자세 분류 체계. 요구사항 명세서는 자리 비움을 포함해 7가지, 상세설계서 4.1은 P0~P5 6가지를 쓴다.
-- 실행 위치. 요구사항 명세서는 Raspberry Pi, 상세설계서는 PC로 쓴다.
 - `dashboard` 정적 빌드를 이 서버가 서빙할지 여부.
 - 학습 데이터 수집 세션을 나타내는 `Session.mode` 값.
