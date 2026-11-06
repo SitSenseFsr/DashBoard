@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "note": "row 0 = 앞(좌판)/위(등받이), col 0 = 앉은 사람의 왼쪽. channel은 frame.raw 인덱스(C<k>), 미연결이면 null. 실제 의자에 붙인 뒤 방향을 확인한다.",
+  "seat": {
+    "rows": 4,
+    "cols": 4,
+    "sensors": [
+      { "id": "S01", "channel": 0, "row": 0, "col": 0 },
+      { "id": "S02", "channel": 1, "row": 0, "col": 1 },
+      { "id": "S03", "channel": 2, "row": 0, "col": 2 },
+      { "id": "S04", "channel": 3, "row": 0, "col": 3 },
+      { "id": "S05", "channel": 4, "row": 1, "col": 0 },
+      { "id": "S06", "channel": 5, "row": 1, "col": 1 },
+      { "id": "S07", "channel": 6, "row": 1, "col": 2 },
+      { "id": "S08", "channel": 7, "row": 1, "col": 3 },
+      { "id": "S09", "channel": 8, "row": 2, "col": 0 },
+      { "id": "S10", "channel": 9, "row": 2, "col": 1 },
+      { "id": "S11", "channel": 10, "row": 2, "col": 2 },
+      { "id": "S12", "channel": 11, "row": 2, "col": 3 },
+      { "id": "S13", "channel": 12, "row": 3, "col": 0 },
+      { "id": "S14", "channel": 13, "row": 3, "col": 1 },
+      { "id": "S15", "channel": 14, "row": 3, "col": 2 },
+      { "id": "S16", "channel": 15, "row": 3, "col": 3 }
+    ]
+  },
+  "back": {
+    "rows": 3,
+    "cols": 2,
+    "sensors": [
+      { "id": "B01", "channel": null, "row": 0, "col": 0 },
+      { "id": "B02", "channel": null, "row": 0, "col": 1 },
+      { "id": "B03", "channel": null, "row": 1, "col": 0 },
+      { "id": "B04", "channel": null, "row": 1, "col": 1 },
+      { "id": "B05", "channel": null, "row": 2, "col": 0 },
+      { "id": "B06", "channel": null, "row": 2, "col": 1 }
+    ]
+  }
+}
