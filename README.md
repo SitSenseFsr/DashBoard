@@ -2,13 +2,13 @@
 
 # andante
 
-SitSense 스마트 의자 프로젝트의 모노레포다. 의자 좌판과 등받이의 FSR 압력센서 22개로 착석 자세를 분류하고, 기준 자세에서 벗어난 상태가 일정 시간 이어지면 진동이나 웹 대시보드로 알린다.
+SitSense 스마트 의자 프로젝트의 모노레포다. 의자 좌판과 등받이의 FSR 압력센서 22개로 착석 자세를 분류하고, 기준 자세에서 벗어난 상태가 일정 시간 이어지면 웹 대시보드로 알린다.
 
 ## 앱 네 개로 나뉜다
 
 | 앱 | 하는 일 | 기술 |
 | --- | --- | --- |
-| [`apps/seat-firmware`](apps/seat-firmware/README.md) | 센서 측정, 프레임 송신, 진동 모터 제어 | ESP32, PlatformIO |
+| [`apps/seat-firmware`](apps/seat-firmware/README.md) | 센서 측정, 프레임 송신 | ESP32, PlatformIO |
 | [`apps/posture-server`](apps/posture-server/README.md) | 프레임 수신, 착석과 자세 판단, 지속시간과 알림, 저장, API 제공 | FastAPI, SQLite |
 | [`apps/dashboard`](apps/dashboard/README.md) | 실시간 상태와 기록 화면, Calibration, 설정 | Next.js |
 | [`apps/posture-eval`](apps/posture-eval/README.md) | 자세 분류 모델 학습과 평가 실험, 모델 아티팩트 생성 | Python, scikit-learn |
@@ -19,7 +19,7 @@ SitSense 스마트 의자 프로젝트의 모노레포다. 의자 좌판과 등�
 
 ```
 seat-firmware ── USB 시리얼 프레임 ──▶ posture-server ── REST, WebSocket ──▶ dashboard
-              ◀──── 진동 명령 ────────       │   ▲
+                                             │   ▲
                                  export-features, │   │ 모델 아티팩트
                                    replay CLI     ▼   │
                                                posture-eval

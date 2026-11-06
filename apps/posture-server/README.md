@@ -12,7 +12,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 - Calibration(30초씩 3회)과 개인 Baseline 생성.
 - 압력 특징값 f1~f5와 Baseline 대비 변화량 계산, 입력 구성 A, B, C 생성.
 - 모델 추론, 최근 5회 다수결 안정화.
-- 기준 자세 이탈 지속시간 측정과 알림 판단, 진동 명령 송신.
+- 기준 자세 이탈 지속시간 측정과 알림 판단.
 - 자세 분류 체계의 원본 정의. 다른 앱은 이 정의를 따른다.
 
 이 앱이 하지 않는 일:
@@ -44,7 +44,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | `src/posture_server/posture/` | 자세 분류 체계, 모델 로드와 추론, 다수결 안정화 |
 | `src/posture_server/episodes/` | 이탈 지속시간과 알림 상태 머신. PostureEpisode와 AlertEvent를 만든다 |
 | `src/posture_server/sessions/` | 세션 수명주기. calibration, 측정, 학습 데이터 수집 |
-| `src/posture_server/adapters/serial/` | 프레임 파싱과 검증, 재연결, 진동 명령 송신, 녹화 파일 재생 |
+| `src/posture_server/adapters/serial/` | 프레임 파싱과 검증, 재연결, 녹화 파일 재생 |
 | `src/posture_server/adapters/mock/` | 하드웨어 없이 쓰는 합성 프레임 생성기(`serve --source mock`) |
 | `src/posture_server/adapters/db/` | SQLite 스키마, 마이그레이션, 조회 |
 | `src/posture_server/adapters/http/` | REST 라우터, WebSocket, 요청과 응답 스키마 |
