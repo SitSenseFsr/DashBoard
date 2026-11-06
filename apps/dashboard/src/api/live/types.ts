@@ -1,0 +1,134 @@
+/**
+ * posture-server WebSocket 메시지 타입.
+ * 원본 명세: apps/posture-server/contracts/ws-live.md (이 파일은 그 사본이 아니라 그 명세를 따르는 타입이다).
+ * 모르는 필드는 무시하고, 모르는 type의 메시지는 버린다.
+ */
+
+export type PostureId = "P0" | "P1" | "P2" | "P3" | "P4" | "P5";
+
+export const POSTURE_IDS: readonly PostureId[] = ["P0", "P1", "P2", "P3", "P4", "P5"];
+
+/** 상세설계서 4.1 표 8 */
+export const POSTURE_LABELS: Record<PostureId, string> = {
+  P0: "기준 자세",
+  P1: "전방 기울임",
+  P2: "후방 기울임",
+  P3: "좌측 기울임",
+  P4: "우측 기울임",
+  P5: "구부정한 자세",
+};
+
+export interface SensorPosition {
+  id: string;
+  /** frame.raw 인덱스(C<k>). 연결되지 않은 센서는 null */
+  channel: number | null;
+  row: number;
+  col: number;
+}
+
+export interface SensorGrid {
+  rows: number;
+  cols: number;
+  sensors: SensorPosition[];
+}
+
+export interface SensorLayout {
+  /** row 0 = 앞(무릎 쪽), col 0 = 앉은 사람의 왼쪽 */
+  seat: SensorGrid;
+  /** row 0 = 위, col 0 = 왼쪽 */
+  back: SensorGrid;
+}
+
+export interface HelloMessage {
+  type: "hello";
+  serverVersion: string;
+  source: "serial" | "mock";
+  channelCount: number;
+  frameHz: number;
+  layout: SensorLayout;
+  seated: { totalMin: number };
+  alert: { thresholdMs: number };
+}
+
+export type SerialState = "searching" | "connected" | "disconnected";
+
+export interface StatusMessage {
+  type: "status";
+  /** Unix epoch ms */
+  t: number;
+  serial: SerialState;
+  port: string | null;
+  frameHz: number;
+  lastFrameAgoMs: number | null;
+}
+
+export interface FrameMessage {
+  type: "frame";
+  t: number;
+  seq: number;
+  /** ADC 원시값 0~4095. 인덱스 k가 C<k> */
+  raw: number[];
+}
+
+export interface CenterOfPressure {
+  /** 왼쪽 -1 → 오른쪽 +1 */
+  x: number;
+  /** 앞 -1 → 뒤 +1 */
+  y: number;
+}
+
+export interface Balance {
+  /** (S_L − S_R) / (S_L + S_R + ε). 양수면 왼쪽이 무겁다 */
+  leftRight: number;
+  /** (S_F − S_B) / (S_F + S_B + ε). 양수면 앞쪽이 무겁다 */
+  frontBack: number;
+}
+
+export interface BackPressure {
+  median: number[];
+  norm: number[];
+}
+
+export interface PostureResult {
+  id: PostureId;
+  label: string;
+  /** 기준 자세(P0)를 벗어난 채 연속으로 유지된 시간. P0이거나 미착석이면 0 */
+  deviationMs: number;
+}
+
+export interface AlertState {
+  active: boolean;
+  sinceMs: number | null;
+  postureId: PostureId | null;
+}
+
+export interface SecondMessage {
+  type: "second";
+  t: number;
+  frames: number;
+  median: number[];
+  norm: number[];
+  total: number;
+  seated: boolean;
+  cop: CenterOfPressure | null;
+  balance: Balance;
+  /** 등받이가 연결되기 전까지 null */
+  back: BackPressure | null;
+  /** 모델이 생기기 전까지 null */
+  posture: PostureResult | null;
+  /** 알림 판단이 생기기 전까지 null */
+  alert: AlertState | null;
+}
+
+export type LiveMessage = HelloMessage | StatusMessage | FrameMessage | SecondMessage;
+
+export const LIVE_MESSAGE_TYPES: ReadonlySet<LiveMessage["type"]> = new Set([
+  "hello",
+  "status",
+  "frame",
+  "second",
+]);
+
+export function isPostureId(v: unknown): v is PostureId {
+  return typeof v === "string" && (POSTURE_IDS as readonly string[]).includes(v);
+}

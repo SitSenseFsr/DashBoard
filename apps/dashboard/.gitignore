@@ -1,5 +1,25 @@
+# dependencies
 node_modules/
+/.pnp
+.pnp.*
+
+# next.js
 .next/
 out/
+/build
+
+# testing
+/coverage
+
+# typescript
 *.tsbuildinfo
-.env*.local
+next-env.d.ts
+
+# env files (.env.example 같은 파일을 커밋하려면 예외를 추가한다)
+.env*
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
+.vercel
