@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+/*
+ * 디자인 토큰. 색은 여기서만 정의하고 컴포넌트는 Tailwind 토큰(bg-primary, text-muted …)
+ * 이나 var(--color-*)로 쓴다. 차트처럼 JS에서 색이 필요한 곳은 src/lib/theme.ts를 쓴다.
+ */
+@theme {
+  --font-sans:
+    "Pretendard Variable", Pretendard, Inter, system-ui, -apple-system,
+    "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+
+  /* 표면 */
+  --color-page: #f4f6fb;
+  --color-surface: #ffffff;
+  --color-sidebar-border: #e6eaf2;
+  --color-card-border: #e9edf5;
+  --color-grid: #eef1f6;
+
+  /* 텍스트 */
+  --color-heading: #0f172a;
+  --color-body: #475569;
+  --color-muted: #94a3b8;
+
+  /* 강조색 */
+  --color-primary: #2f5bea;
+  --color-primary-hover: #2449c7;
+  --color-primary-soft: #eef2ff;
+
+  /* 상태 */
+  --color-success: #16a34a;
+  --color-success-soft: #ecfdf3;
+  --color-warning: #f5a524;
+  --color-warning-soft: #fff7e6;
+  --color-danger: #e5484d;
+  --color-danger-soft: #fef2f2;
+
+  /* 자세 팔레트 */
+  --color-posture-p0: #2f5bea;
+  --color-posture-p1: #f5a524;
+  --color-posture-p2: #8b5cf6;
+  --color-posture-p3: #06b6d4;
+  --color-posture-p4: #f97316;
+  --color-posture-p5: #e5484d;
+  --color-posture-away: #cbd5e1;
+
+  --radius-card: 16px;
+  --radius-control: 10px;
+
+  --shadow-card:
+    0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.04);
+
+  --width-sidebar: 232px;
+}
+
+html,
+body {
+  background: var(--color-page);
+  color: var(--color-body);
+  font-family: var(--font-sans);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 표, 축, 원시값처럼 세로로 정렬되는 숫자 */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* recharts 포커스 외곽선 제거(키보드 포커스는 카드 단위로 보인다) */
+.recharts-wrapper:focus,
+.recharts-surface:focus {
+  outline: none;
+}

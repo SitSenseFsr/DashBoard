@@ -29,13 +29,33 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | `src/features/calibration/` | 기준자세 안내, 3회 측정 진행 표시 |
 | `src/features/settings/` | 지속시간 Threshold, 알림 방식 |
 | `src/api/generated/` | OpenAPI에서 생성한 클라이언트와 타입 |
-| `src/api/live/` | WebSocket 구독 |
-| `src/components/` | 여러 화면이 함께 쓰는 UI |
+| `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
+| `src/components/` | 여러 화면이 함께 쓰는 UI. `ui/` 카드·배지·토글, `charts/` 스파크라인·면 차트·도넛·히트맵, `layout/` 사이드바와 위쪽 바 |
+| `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`) |
 | `public/` | 정적 파일 |
 
 ## 실행 방법
 
-아직 없다. `package.json`과 Next.js 설정을 이 폴더에 만든 뒤 개발 서버, 빌드, OpenAPI 타입 생성 명령을 여기에 적는다.
+이 폴더 안에서 실행한다. Node.js와 npm이 필요하다.
+
+```sh
+npm install          # 의존성 설치
+npm run dev          # 개발 서버 http://localhost:3000
+npm run build        # 프로덕션 빌드
+npm run start        # 빌드 결과 실행
+npm run lint         # ESLint
+npm run typecheck    # TypeScript 타입 검사(tsc --noEmit)
+```
+
+OpenAPI 타입 생성 명령은 `posture-server`의 OpenAPI가 생기면 추가한다.
+
+### 데이터 출처
+
+기본값은 브라우저 안 mock 생성기다. `posture-server` 없이 모든 화면을 확인할 수 있다. 실제 서버에 붙이려면 브라우저 localStorage의 `sitsense.dataSource`를 `ws`로 바꾼다. 주소는 `sitsense.wsUrl`(기본 `ws://127.0.0.1:8000/ws/live`)이다. 빌드 기본값은 환경 변수 `NEXT_PUBLIC_DATA_SOURCE`(`mock` 또는 `ws`)와 `NEXT_PUBLIC_WS_URL`로 바꾼다. 코드에서는 `src/lib/settings.ts`의 `useSettings()`로 읽고 바꾼다.
+
+## 디자인 토큰
+
+색, 모서리, 그림자, 글꼴은 `src/app/globals.css`의 `@theme`에 있고 Tailwind 클래스(`bg-primary`, `text-muted`, `border-card-border` 등)로 쓴다. 차트와 canvas처럼 JS에서 색이 필요한 곳은 같은 값을 `src/lib/theme.ts`와 `src/lib/posture.ts`에서 가져온다. 글꼴은 `pretendard` 패키지의 Pretendard Variable을 앱에 포함해 쓴다.
 
 ## 열린 결정
 
