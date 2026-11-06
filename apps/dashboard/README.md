@@ -39,5 +39,5 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 
 ## 열린 결정
 
-- 배포 방식. Raspberry Pi에서 돌린다면 static export를 `posture-server`가 서빙하는 방식을 우선 검토한다. 이 방식에서는 Next.js 라우트 핸들러(`app/api`)를 쓰지 않는다.
+- 배포 방식. `posture-server`와 같은 PC에서 Next.js 서버로 돌릴지, static export를 `posture-server`가 서빙할지. static export 방식에서는 Next.js 라우트 핸들러(`app/api`)를 쓰지 않는다.
 - 학습 데이터 수집 화면을 이 앱에 둘지 여부.
