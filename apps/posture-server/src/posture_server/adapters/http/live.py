@@ -1,0 +1,189 @@
+"""Fan-out of live messages to WebSocket clients, and the 1-second aggregation clock."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from posture_server.adapters.http import messages
+from posture_server.adapters.source import FrameSource
+from posture_server.sensors.aggregate import summarize_second
+from posture_server.sensors.frame import Frame
+from posture_server.sensors.layout import SensorLayout
+
+log = logging.getLogger(__name__)
+
+CLIENT_QUEUE_SIZE = 100  # ~5 s of frames
+STATUS_EVERY_S = 5.0
+STATUS_POLL_S = 0.2
+SECOND_GRACE_S = 0.05  # wait this long past a wall-clock second for late frames
+
+
+class ClientQueue:
+    """Bounded per-client outbox. When full, the oldest ``frame`` message is dropped;
+    ``hello``/``status``/``second`` are never dropped (asyncio.Queue cannot drop selectively)."""
+
+    def __init__(self, maxsize: int = CLIENT_QUEUE_SIZE) -> None:
+        self._items: deque[tuple[bool, str]] = deque()  # (is_frame, text)
+        self._maxsize = maxsize
+        self._ready = asyncio.Event()
+        self.dropped = 0
+
+    def put(self, text: str, is_frame: bool = False) -> None:
+        if len(self._items) >= self._maxsize:
+            oldest_frame = next((i for i, (f, _) in enumerate(self._items) if f), None)
+            if oldest_frame is not None:
+                del self._items[oldest_frame]
+                self.dropped += 1
+            elif is_frame:
+                self.dropped += 1
+                return
+        self._items.append((is_frame, text))
+        self._ready.set()
+
+    async def get(self) -> str:
+        while not self._items:
+            self._ready.clear()
+            await self._ready.wait()
+        return self._items.popleft()[1]
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
+@dataclass
+class LiveConfig:
+    channel_count: int
+    total_min: float
+
+
+class LiveHub:
+    def __init__(self, source: FrameSource, layout: SensorLayout, config: LiveConfig) -> None:
+        self.source = source
+        self.layout = layout
+        self.config = config
+        self.clients: set[ClientQueue] = set()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._seq = 0
+        self._buckets: dict[int, list[tuple[int, ...]]] = {}
+        self._emitted_up_to = 0  # ms; frames before this boundary arrive too late
+        self._tasks: list[asyncio.Task[None]] = []
+
+    # lifecycle -------------------------------------------------------------------------
+
+    async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._tasks = [
+            asyncio.create_task(self._second_clock(), name="second-clock"),
+            asyncio.create_task(self._status_loop(), name="status-loop"),
+        ]
+        self.source.start(self._on_raw_threadsafe)
+        log.info("source %s started", self.source.name)
+
+    async def stop(self) -> None:
+        await asyncio.to_thread(self.source.stop)
+        for task in self._tasks:
+            task.cancel()
+        for task in self._tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    # clients ---------------------------------------------------------------------------
+
+    def connect(self) -> ClientQueue:
+        queue = ClientQueue()
+        queue.put(messages.dumps(self.hello()))
+        queue.put(messages.dumps(self.status()))
+        self.clients.add(queue)
+        log.info("client connected (%d open)", len(self.clients))
+        return queue
+
+    def disconnect(self, queue: ClientQueue) -> None:
+        if queue in self.clients:
+            self.clients.discard(queue)
+            log.info(
+                "client disconnected (%d open, %d frames dropped for it)",
+                len(self.clients),
+                queue.dropped,
+            )
+
+    def hello(self) -> dict:
+        return messages.hello(
+            self.source.name, self.config.channel_count, self.layout, self.config.total_min
+        )
+
+    def status(self) -> dict:
+        return messages.status(_now_ms(), self.source.state.snapshot())
+
+    def _broadcast(self, message: dict, is_frame: bool = False) -> None:
+        if not self.clients:
+            return
+        text = messages.dumps(message)
+        for queue in self.clients:
+            queue.put(text, is_frame)
+
+    # frames ----------------------------------------------------------------------------
+
+    def _on_raw_threadsafe(self, raw: tuple[int, ...]) -> None:
+        """Called from the source thread for each valid frame."""
+        t_ms = _now_ms()
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        with contextlib.suppress(RuntimeError):  # loop closing during shutdown
+            loop.call_soon_threadsafe(self._on_raw, raw, t_ms)
+
+    def _on_raw(self, raw: tuple[int, ...], t_ms: int) -> None:
+        self._seq += 1
+        bucket = t_ms - t_ms % 1000
+        if bucket >= self._emitted_up_to:
+            self._buckets.setdefault(bucket, []).append(raw)
+        self._broadcast(messages.frame(Frame(t_ms=t_ms, seq=self._seq, raw=raw)), is_frame=True)
+
+    def close_second(self, end_ms: int) -> dict:
+        """Summarize the frames received in [end_ms - 1000, end_ms) into a ``second``."""
+        start_ms = end_ms - 1000
+        raws = self._buckets.pop(start_ms, [])
+        for stale in [b for b in self._buckets if b < start_ms]:
+            del self._buckets[stale]
+        self._emitted_up_to = end_ms
+        summary = summarize_second(
+            raws, self.layout.seat, self.config.channel_count, self.config.total_min
+        )
+        return messages.second(end_ms, summary)
+
+    async def _second_clock(self) -> None:
+        last = 0
+        while True:
+            now_ms = _now_ms()
+            boundary = max(now_ms - now_ms % 1000 + 1000, last + 1000)
+            await asyncio.sleep(max(0, boundary - now_ms) / 1000 + SECOND_GRACE_S)
+            last = boundary
+            self._broadcast(self.close_second(boundary))
+
+    # status ----------------------------------------------------------------------------
+
+    async def _status_loop(self) -> None:
+        last_key = None
+        last_sent = 0.0
+        while True:
+            snap = self.source.state.snapshot()
+            key = (snap.status, snap.port, snap.stale)
+            now = time.monotonic()
+            if key != last_key:
+                if last_key is not None:
+                    log.info("serial status: %s port=%s stale=%s", *key)
+                last_key = key
+                last_sent = 0.0  # force a send
+            if now - last_sent >= STATUS_EVERY_S:
+                self._broadcast(messages.status(_now_ms(), snap))
+                last_sent = now
+            await asyncio.sleep(STATUS_POLL_S)
+
+
+def _now_ms() -> int:
+    return time.time_ns() // 1_000_000

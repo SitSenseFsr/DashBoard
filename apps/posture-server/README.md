@@ -43,16 +43,30 @@ FastAPI 서버. `seat-firmware`가 보낸 프레임을 받아 착석 여부와 �
 | `src/posture_server/episodes/` | 이탈 지속시간과 알림 상태 머신. PostureEpisode와 AlertEvent를 만든다 |
 | `src/posture_server/sessions/` | 세션 수명주기. calibration, 측정, 학습 데이터 수집 |
 | `src/posture_server/adapters/serial/` | 프레임 파싱과 검증, 재연결, 진동 명령 송신, 녹화 파일 재생 |
+| `src/posture_server/adapters/mock/` | 하드웨어 없이 쓰는 합성 프레임 생성기(`serve --source mock`) |
 | `src/posture_server/adapters/db/` | SQLite 스키마, 마이그레이션, 조회 |
 | `src/posture_server/adapters/http/` | REST 라우터, WebSocket, 요청과 응답 스키마 |
-| `src/posture_server/cli/` | `replay`, `export-features`, `simulate` |
+| `src/posture_server/cli/` | `serve`, `replay`, `export-features`, `simulate` |
 | `tests/` | 테스트 |
 
 도메인 폴더(`sensors/`부터 `sessions/`까지)는 FastAPI와 SQLite를 import하지 않는다. 외부 입력 검증은 `adapters/`에서만 한다.
 
 ## 실행 방법
 
-아직 없다. `pyproject.toml`과 `uv.lock`을 이 폴더에 만든 뒤 실행 명령과 테스트 명령을 여기에 적는다. 하드웨어 없이 개발할 때는 `simulate`가 녹화 파일로 프레임을 재생한다.
+[uv](https://docs.astral.sh/uv/)를 쓴다. 명령은 이 폴더에서 실행한다.
+
+```bash
+uv sync                                    # 의존성 설치(.venv 생성)
+uv run posture-server serve --source mock  # 하드웨어 없이 합성 프레임으로 실행
+uv run posture-server serve                # ESP32 시리얼 포트 자동 탐지(USB 10C4:EA60)
+uv run pytest                              # 테스트
+uv run ruff check .                        # 린트
+```
+
+- 서버는 `http://127.0.0.1:8000`에서 `GET /health`와 `WS /ws/live`(`contracts/ws-live.md`)를 연다.
+- 포트를 직접 지정하려면 `--serial-port /dev/cu.usbserial-0001`(Windows는 `COM5`)을 붙인다. 다른 옵션은 `uv run posture-server serve --help`에 있다.
+- 지금 구현된 범위는 프레임 중계와 1초 집계까지다. `second.back`, `second.posture`, `second.alert`는 `null`이다.
+- 위 표의 `simulate`는 당분간 `serve --source mock`이 대신한다. 녹화 파일 재생은 아직 없다.
 
 ## 열린 결정
 
