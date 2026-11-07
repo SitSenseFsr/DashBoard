@@ -1,29 +1,17 @@
 import { ConnectionNotice } from "./ConnectionNotice";
 import { LiveHeader } from "./LiveHeader";
-import { LiveStatCards } from "./LiveStatCards";
-import { PostureTimeCard } from "./PostureTimeCard";
 import { PressureCard } from "./PressureCard";
-import { RawSensorCard } from "./RawSensorCard";
 import { TrendCard } from "./TrendCard";
 
-/** `/` 실시간 화면(요구사항 명세서 기능 10) */
+/** `/` 실시간 화면(요구사항 명세서 기능 10). 압력 분포와 주요 지표 추이만 둔다 */
 export function LivePage() {
   return (
     <>
       <LiveHeader />
       <ConnectionNotice />
-      <LiveStatCards />
-      <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <PressureCard />
-        </div>
-        <PostureTimeCard />
-      </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <TrendCard />
-        </div>
-        <RawSensorCard />
+      <div className="grid grid-cols-1 gap-5">
+        <PressureCard />
+        <TrendCard />
       </div>
     </>
   );
