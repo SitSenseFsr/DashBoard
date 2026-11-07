@@ -2,7 +2,7 @@ import { POSTURE_IDS, type PostureId } from "../types";
 
 /**
  * 가상의 착석자. 대부분 기준 자세(P0)로 앉아 있다가 20~90초 동안 P1~P5로 흐트러지고,
- * 가끔 10~30초 자리를 비운다. 자세마다 좌판 4×4 압력 분포가 그럴듯하게 바뀐다.
+ * AWAY_PROBABILITY만큼 10~30초 자리를 비운다(데모 동안은 0). 자세마다 좌판 4×4 압력 분포가 그럴듯하게 바뀐다.
  * 격자 방향은 sensor_layout.json과 같다: row 0 = 앞, col 0 = 왼쪽, 채널 k = row*4 + col.
  */
 
@@ -29,15 +29,22 @@ const SHAPES: Record<PostureId, Shape> = {
 };
 const AWAY: Shape = { lr: 0, fb: 0, load: 0, slump: 0 };
 
-/** 기준 자세에서의 상대 압력. 좌골이 닿는 뒤쪽 가운데가 가장 높다 */
+/**
+ * 기준 자세에서의 압력(0~1, ADC / 4095). 위 행이 앞(무릎 쪽)이다.
+ * 사람이 앉은 모양을 흉내 낸다: 좌골이 닿는 뒤쪽 가운데가 가장 높고(2행),
+ * 엉덩이 뒤쪽(3행)이 그다음, 앞으로 갈수록 허벅지 두 갈래가 가늘게 이어진다.
+ * pressure-map의 예시값 "기준 착석"을 이 레이아웃 방향(0행 = 앞)으로 뒤집은 값이다. 가상값이다.
+ */
 const BASE = [
-  [0.3, 0.42, 0.42, 0.3],
-  [0.4, 0.55, 0.55, 0.4],
-  [0.5, 0.78, 0.78, 0.5],
-  [0.38, 0.62, 0.62, 0.38],
+  [0.1, 0.24, 0.24, 0.1],
+  [0.22, 0.48, 0.48, 0.22],
+  [0.38, 0.88, 0.88, 0.38],
+  [0.3, 0.66, 0.66, 0.3],
 ];
-const FULL_SCALE = 2700;
 const ADC_MAX = 4095;
+const FULL_SCALE = ADC_MAX;
+/** 기준 자세가 끝날 때 자리를 비울 확률. 데모 동안은 늘 앉아 있게 0으로 둔다(원래 0.15) */
+const AWAY_PROBABILITY = 0;
 
 const uniform = (a: number, b: number) => a + Math.random() * (b - a);
 function gaussian(): number {
@@ -102,7 +109,7 @@ export class SitterSimulator {
 
   private nextPhase(): void {
     if (this.phase.kind === "seated" && this.phase.posture === "P0") {
-      if (Math.random() < 0.15) {
+      if (Math.random() < AWAY_PROBABILITY) {
         this.setPhase({ kind: "away" }, uniform(10_000, 30_000));
       } else {
         const deviating = POSTURE_IDS.slice(1);
