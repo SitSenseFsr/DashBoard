@@ -24,7 +24,7 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | 경로 | 내용 |
 | --- | --- |
 | `src/app/` | 라우트. `/` 실시간 하나 |
-| `src/features/live/` | 좌판 4×4 히트맵(격자·보간·입체), CoP, 연결 안내. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
+| `src/features/live/` | 좌판 압력을 위에서 본 모습과 기울여 본 모습으로 나란히 보여 주는 카드, CoP, 연결 안내. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
 | `src/api/generated/` | OpenAPI에서 생성한 클라이언트와 타입 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
 | `src/components/` | 여러 화면이 함께 쓰는 UI. `ui/` 카드·배지·토글, `charts/` 스파크라인·면 차트·도넛·히트맵, `layout/` 본문 틀 |
