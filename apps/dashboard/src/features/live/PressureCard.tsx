@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
-import { BackrestHeatmap, HeatLegend, SeatHeatmap, type HeatmapMode } from "@/components/charts";
-import { Badge, Card, CardHeader, PillToggle } from "@/components/ui";
+import { HeatLegend, SeatHeatmap, type HeatmapMode } from "@/components/charts";
+import { Card, CardHeader, PillToggle } from "@/components/ui";
 import { finite } from "@/lib/posture";
 
 const MODES = [
@@ -17,19 +17,18 @@ const signed = (v: number) => {
   return `${r > 0 ? "+" : ""}${r.toFixed(2)}`;
 };
 
-/** 좌판 4×4, 등받이 2×3, 압력 중심. 값은 second 메시지(1초 중앙값)를 쓴다 */
+/** 좌판 4×4와 압력 중심. 값은 second 메시지(1초 중앙값)를 쓴다. 등받이는 펌웨어 연결 전이라 그리지 않는다 */
 export function PressureCard() {
   const { hello, lastSecond } = useLiveSeconds();
   const [mode, setMode] = useState<HeatmapMode>("3d");
   const layout = hello?.layout ?? DEFAULT_SENSOR_LAYOUT;
-  const back = lastSecond?.back ?? null;
   const cop = lastSecond?.cop ?? null;
 
   return (
     <Card className="flex h-full flex-col">
       <CardHeader
         title="압력 분포"
-        subtitle="좌판 4×4 · 등받이 2×3 · 압력 중심(CoP)"
+        subtitle="좌판 4×4 · 압력 중심(CoP)"
         action={<PillToggle ariaLabel="히트맵 표시 방식" options={MODES} value={mode} onChange={setMode} />}
       />
       <div className="flex flex-1 flex-wrap items-start justify-center gap-x-10 gap-y-6 py-2">
@@ -50,21 +49,6 @@ export function PressureCard() {
             <p className="mt-2 text-[11px] leading-4 text-muted">
               압력이 높을수록 깊게 꺼집니다. 드래그해서 돌리고, 두 번 누르면 처음 각도로 돌아옵니다. 값은 시각화용 추정치입니다.
             </p>
-          ) : null}
-        </div>
-        <div className="w-[150px]">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-[13px] font-medium text-body">등받이</p>
-            {back === null ? <Badge className="h-5 px-2 text-[11px]">미연결</Badge> : null}
-          </div>
-          <BackrestHeatmap
-            grid={layout.back}
-            norm={back?.norm ?? null}
-            median={back?.median ?? null}
-            className={back === null ? "opacity-80" : undefined}
-          />
-          {back === null ? (
-            <p className="mt-2 text-[11px] leading-4 text-muted">등받이 센서는 아직 펌웨어에 연결되지 않았습니다.</p>
           ) : null}
         </div>
       </div>

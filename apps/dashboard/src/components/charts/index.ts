@@ -1,11 +1,9 @@
 export { ChartLegend, type LegendItem } from "./ChartLegend";
 export { DonutChart, type DonutChartProps, type DonutSegment } from "./DonutChart";
 export {
-  BackrestHeatmap,
   HeatLegend,
   SeatHeatmap,
   toMatrix,
-  type BackrestHeatmapProps,
   type HeatmapMode,
   type SeatHeatmapProps,
 } from "./PressureHeatmap";

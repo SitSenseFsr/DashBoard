@@ -153,54 +153,6 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
   );
 }
 
-export interface BackrestHeatmapProps {
-  /** hello.layout.back */
-  grid: SensorGrid;
-  /** second.back?.norm. null이면 미연결로 그린다 */
-  norm: readonly number[] | null;
-  median?: readonly number[] | null;
-  className?: string;
-}
-
-/** 등받이 2×3(세로). 위가 위쪽이다. 연결 전에는 흐리게 그린다 */
-export function BackrestHeatmap({ grid, norm, median, className }: BackrestHeatmapProps) {
-  const connected = norm !== null;
-  // back.median/norm은 layout.back.sensors 순서(B01…B06)를 따른다.
-  const cells = grid.sensors.map((s, index) => ({ ...s, index }));
-  return (
-    <div
-      className={cn("grid gap-1", className)}
-      style={{
-        gridTemplateColumns: `repeat(${grid.cols}, 1fr)`,
-        gridTemplateRows: `repeat(${grid.rows}, 1fr)`,
-        aspectRatio: `${grid.cols} / ${grid.rows * 1.05}`,
-      }}
-    >
-      {cells.map((s) => {
-        const v = connected ? (norm[s.index] ?? 0) : 0;
-        const raw = connected ? median?.[s.index] : undefined;
-        return (
-          <div
-            key={s.id}
-            className={cn(
-              "flex flex-col justify-between rounded-[8px] p-1.5 transition-colors duration-300",
-              !connected && "border border-dashed border-card-border bg-[#F8FAFC] text-muted",
-            )}
-            style={{
-              gridRow: s.row + 1,
-              gridColumn: s.col + 1,
-              ...(connected ? { backgroundColor: heatColor(v), color: heatTextColor(v) } : {}),
-            }}
-          >
-            <span className="text-[10px] font-semibold opacity-80">{s.id}</span>
-            <span className="num self-end text-[12px] font-bold">{Number.isFinite(raw) ? raw : "—"}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** "낮음 → 높음" 그라데이션 범례 */
 export function HeatLegend({ className }: { className?: string }) {
   return (
