@@ -9,6 +9,7 @@ export {
   type HeatmapMode,
   type SeatHeatmapProps,
 } from "./PressureHeatmap";
+export { Seat3D } from "./Seat3D";
 export { Sparkline } from "./Sparkline";
 export {
   TrendAreaChart,

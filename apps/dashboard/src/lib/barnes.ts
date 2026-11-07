@@ -12,7 +12,8 @@
  * - 결과는 0~1로 자른다. 보간 값은 시각화용 추정치다.
  */
 
-export const BARNES_GRID = 48;
+/** 격자 한 변의 칸 수. pressure-map은 48이지만 화면에서 칸을 알아보기 쉽게 24로 둔다 */
+export const BARNES_GRID = 24;
 export const BARNES_GAMMA = 0.3;
 const SENSOR_MARGIN = 0.15;
 

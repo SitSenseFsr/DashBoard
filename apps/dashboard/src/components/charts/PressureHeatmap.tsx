@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { CenterOfPressure, SensorGrid } from "@/api/live/types";
 import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
+import { Seat3D } from "./Seat3D";
 import { HEAT_GRADIENT_CSS, heatColor, heatTextColor } from "@/lib/heatColor";
 import { cn } from "../ui/cn";
 
-export type HeatmapMode = "grid" | "interp";
+export type HeatmapMode = "grid" | "interp" | "3d";
 
 /** layout의 row/col 순서로 값을 늘어놓는다. channel이 null이거나 값이 없으면 0 */
 export function toMatrix(grid: SensorGrid, values: readonly number[] | null | undefined): number[][] {
@@ -20,7 +21,7 @@ export function toMatrix(grid: SensorGrid, values: readonly number[] | null | un
 
 const CANVAS_PX = 512;
 
-/** Barnes 보간 48×48 칸을 하나씩 칠한다 */
+/** Barnes 보간 24×24 칸을 하나씩 칠한다 */
 function InterpolatedCanvas({ matrix, label }: { matrix: number[][]; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const rows = matrix.length;
@@ -35,7 +36,7 @@ function InterpolatedCanvas({ matrix, label }: { matrix: number[][]; label: stri
     const field = barnesGrid(kernel, matrix, "fade");
     const size = canvas.width;
 
-    // 48×48 칸을 하나씩 그린다. 칸 색은 그 칸 값의 연속 색이다
+    // 24×24 칸을 하나씩 그린다. 칸 색은 그 칸 값의 연속 색이다
     const edge = (i: number) => Math.round((i / n) * size);
     for (let gy = 0; gy < n; gy++) {
       for (let gx = 0; gx < n; gx++) {
@@ -83,8 +84,8 @@ export interface SeatHeatmapProps {
 
 /**
  * 좌판 히트맵. 위가 앞(무릎 쪽), 왼쪽이 앉은 사람의 왼쪽이다.
- * grid: 칸마다 센서 id와 값, interp: Barnes 2회 패스 48×48 보간(가장자리 감쇠) 칸.
- * CoP는 흰 테두리의 파란 점.
+ * grid: 칸마다 센서 id와 값, interp: Barnes 2회 패스 24×24 보간(가장자리 감쇠) 칸,
+ * 3d: 같은 보간 값만큼 방석이 꺼진 입체(Seat3D). CoP는 흰 테두리의 파란 점이며 입체에서는 숨긴다.
  */
 export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHeatmapProps) {
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
@@ -93,13 +94,18 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
   const copLeft = cop ? (cellFracX / 2 + ((clamp1(cop.x) + 1) / 2) * (1 - cellFracX)) * 100 : null;
   const copTop = cop ? (cellFracY / 2 + ((clamp1(cop.y) + 1) / 2) * (1 - cellFracY)) * 100 : null;
   const sorted = [...grid.sensors].sort((a, b) => a.row - b.row || a.col - b.col);
+  // 입체는 돌릴 수 있어서 방향 라벨을 캔버스 안에 그리고, 바깥 라벨과 CoP 점은 숨긴다
+  const flat = mode !== "3d";
+  const edge = flat ? undefined : "invisible";
 
   return (
     <div className={cn("grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto] items-center gap-2", className)}>
-      <EdgeLabel className="col-start-2 justify-self-center">앞</EdgeLabel>
-      <EdgeLabel className="col-start-1 row-start-2">좌</EdgeLabel>
+      <EdgeLabel className={cn("col-start-2 justify-self-center", edge)}>앞</EdgeLabel>
+      <EdgeLabel className={cn("col-start-1 row-start-2", edge)}>좌</EdgeLabel>
       <div className="relative col-start-2 row-start-2 aspect-square w-full">
-        {mode === "grid" ? (
+        {mode === "3d" ? (
+          <Seat3D matrix={matrix} label="좌판 압력 입체 지도" />
+        ) : mode === "grid" ? (
           <div
             className="absolute inset-0 grid gap-1"
             style={{
@@ -133,7 +139,7 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
         ) : (
           <InterpolatedCanvas matrix={matrix} label="좌판 압력 보간 히트맵" />
         )}
-        {copLeft !== null && copTop !== null ? (
+        {flat && copLeft !== null && copTop !== null ? (
           <span
             className="pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white bg-primary shadow-[0_1px_6px_rgba(15,23,42,0.35)] transition-[left,top] duration-500 ease-out"
             style={{ left: `${copLeft}%`, top: `${copTop}%` }}
@@ -141,8 +147,8 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
           />
         ) : null}
       </div>
-      <EdgeLabel className="col-start-3 row-start-2">우</EdgeLabel>
-      <EdgeLabel className="col-start-2 row-start-3 justify-self-center">뒤</EdgeLabel>
+      <EdgeLabel className={cn("col-start-3 row-start-2", edge)}>우</EdgeLabel>
+      <EdgeLabel className={cn("col-start-2 row-start-3 justify-self-center", edge)}>뒤</EdgeLabel>
     </div>
   );
 }
