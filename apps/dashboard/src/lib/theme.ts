@@ -20,6 +20,9 @@ export const colors = {
   danger: "#E5484D",
   dangerSoft: "#FEF2F2",
   away: "#CBD5E1",
+  figureBody: "#D6DCE6",
+  figureLimb: "#BCC5D3",
+  figureChair: "#A9B4C4",
 } as const;
 
 export type Tone = "primary" | "success" | "warning" | "danger" | "neutral" | "violet" | "cyan";

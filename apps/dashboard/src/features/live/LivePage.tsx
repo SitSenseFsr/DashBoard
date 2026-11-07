@@ -1,6 +1,7 @@
 import { ConnectionNotice } from "./ConnectionNotice";
 import { LiveHeader } from "./LiveHeader";
 import { LiveStatCards } from "./LiveStatCards";
+import { PostureFigureCard } from "./PostureFigureCard";
 import { PostureTimeCard } from "./PostureTimeCard";
 import { PressureCard } from "./PressureCard";
 import { RawSensorCard } from "./RawSensorCard";
@@ -17,14 +18,15 @@ export function LivePage() {
         <div className="lg:col-span-2">
           <PressureCard />
         </div>
-        <PostureTimeCard />
+        <PostureFigureCard />
       </div>
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+      <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <TrendCard />
         </div>
-        <RawSensorCard />
+        <PostureTimeCard />
       </div>
+      <RawSensorCard />
     </>
   );
 }

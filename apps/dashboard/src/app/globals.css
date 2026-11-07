@@ -43,6 +43,11 @@
   --color-posture-p5: #e5484d;
   --color-posture-away: #cbd5e1;
 
+  /* 현재 자세 그림 */
+  --color-figure-body: #d6dce6;
+  --color-figure-limb: #bcc5d3;
+  --color-figure-chair: #a9b4c4;
+
   --radius-card: 16px;
   --radius-control: 10px;
 
