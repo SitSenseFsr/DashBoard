@@ -4,54 +4,58 @@
  * 디자인 토큰. 색은 여기서만 정의하고 컴포넌트는 Tailwind 토큰(bg-primary, text-muted …)
  * 이나 var(--color-*)로 쓴다. 차트처럼 JS에서 색이 필요한 곳은 src/lib/theme.ts를 쓴다.
  */
+/* 어두운 관제 화면 한 가지 톤으로 고정한다(디자인 시안, 이슈 #29) */
 @theme {
   --font-sans:
     "Pretendard Variable", Pretendard, Inter, system-ui, -apple-system,
     "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* 표면 */
-  --color-page: #f4f6fb;
-  --color-surface: #ffffff;
-  --color-card-border: #e9edf5;
-  --color-grid: #eef1f6;
+  --color-page: #0e1012;
+  --color-surface: #16191c;
+  --color-surface-2: #1c2024;
+  --color-card-border: #262a2f;
+  --color-grid: #262a2f;
+  --color-chip: #2a2f35;
+  --color-track: #23272c;
 
   /* 텍스트 */
-  --color-heading: #0f172a;
-  --color-body: #475569;
-  --color-muted: #94a3b8;
+  --color-heading: #eceded;
+  --color-body: #a9aeb4;
+  --color-muted: #8c9298;
 
   /* 강조색 */
-  --color-primary: #2f5bea;
-  --color-primary-hover: #2449c7;
-  --color-primary-soft: #eef2ff;
+  --color-primary: #3987e5;
+  --color-primary-hover: #2f74c7;
+  --color-primary-soft: #1d2a3a;
 
   /* 상태 */
-  --color-success: #16a34a;
-  --color-success-soft: #ecfdf3;
-  --color-warning: #f5a524;
-  --color-warning-soft: #fff7e6;
+  --color-success: #3dbe7a;
+  --color-success-soft: #14201a;
+  --color-warning: #f2b263;
+  --color-warning-soft: #241d14;
   --color-danger: #e5484d;
-  --color-danger-soft: #fef2f2;
+  --color-danger-soft: #2a1617;
 
   /* 자세 팔레트 */
-  --color-posture-p0: #2f5bea;
-  --color-posture-p1: #f5a524;
-  --color-posture-p2: #8b5cf6;
-  --color-posture-p3: #06b6d4;
-  --color-posture-p4: #f97316;
-  --color-posture-p5: #e5484d;
-  --color-posture-away: #cbd5e1;
+  --color-posture-p0: #3987e5;
+  --color-posture-p1: #d95926;
+  --color-posture-p2: #199e70;
+  --color-posture-p3: #c98500;
+  --color-posture-p4: #d55181;
+  --color-posture-p5: #9085e9;
+  --color-posture-away: #3a3f45;
 
-  --radius-card: 16px;
+  --radius-card: 18px;
   --radius-control: 10px;
 
-  --shadow-card:
-    0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.04);
-
+  --shadow-card: none;
 }
 
 html,
 body {
+  color-scheme: dark;
   background: var(--color-page);
   color: var(--color-body);
   font-family: var(--font-sans);

@@ -1,6 +1,6 @@
 # dashboard
 
-Next.js 웹 대시보드. 지금은 한 화면(`/`)에 압력 분포만 보여 준다. 사이드바, 상태 카드, 기록·Calibration·설정 화면은 화면이 복잡해서 일단 뺐다(#19).
+Next.js 웹 대시보드. 지금은 한 화면(`/`)만 있다. 왼쪽은 3D 착석 뷰(의자, 자세에 따라 움직이는 아바타, 좌판 압력 지도), 오른쪽은 현재 자세·알림·균형·압력 분포 패널, 아래는 최근 60분 자세 기록이다. 디자인 시안은 #29에 있다. 기록·Calibration·설정 화면은 아직 없다(#19).
 
 ## 책임 경계
 
@@ -24,12 +24,12 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | 경로 | 내용 |
 | --- | --- |
 | `src/app/` | 라우트. `/` 실시간 하나 |
-| `src/features/live/` | 좌판 압력을 위에서 본 모습과 기울여 본 모습으로 나란히 보여 주는 카드, CoP, 연결 안내. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
+| `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), `SidePanels.tsx`는 오른쪽 패널, `TimelineCard.tsx`는 최근 60분 기록이다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
 | `src/api/generated/` | OpenAPI에서 생성한 클라이언트와 타입 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
 | `src/components/` | 여러 화면이 함께 쓰는 UI. `ui/` 카드·배지·토글, `charts/` 스파크라인·면 차트·도넛·히트맵, `layout/` 본문 틀 |
 | `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`), 좌판 보간(`barnes.ts`) |
-| `public/` | 정적 파일 |
+| `public/` | 정적 파일. `models/xbot.glb`는 아바타 모델(Mixamo 리그가 든 Xbot)이다 |
 
 ## 실행 방법
 
@@ -52,7 +52,15 @@ OpenAPI 타입 생성 명령은 `posture-server`의 OpenAPI가 생기면 추가�
 
 ## 디자인 토큰
 
-색, 모서리, 그림자, 글꼴은 `src/app/globals.css`의 `@theme`에 있고 Tailwind 클래스(`bg-primary`, `text-muted`, `border-card-border` 등)로 쓴다. 차트와 canvas처럼 JS에서 색이 필요한 곳은 같은 값을 `src/lib/theme.ts`와 `src/lib/posture.ts`에서 가져온다. 글꼴은 `pretendard` 패키지의 Pretendard Variable을 앱에 포함해 쓴다.
+색, 모서리, 그림자, 글꼴은 `src/app/globals.css`의 `@theme`에 있고 Tailwind 클래스(`bg-primary`, `text-muted`, `border-card-border` 등)로 쓴다. 차트와 canvas처럼 JS에서 색이 필요한 곳은 같은 값을 `src/lib/theme.ts`와 `src/lib/posture.ts`에서 가져온다. 글꼴은 `pretendard` 패키지의 Pretendard Variable을 앱에 포함해 쓴다. 화면은 어두운 관제 화면 한 가지 톤으로 고정한다.
+
+## 3D 착석 뷰
+
+- three.js(0.160)로 그린다. 의자와 조명은 코드로 만들고, 아바타는 `public/models/xbot.glb`를 불러온다.
+- 아바타 자세는 `second.posture.id`(P0~P5)를 따른다. 자세마다 척추, 목, 팔, 다리 뼈의 방향을 `scene/poses.ts`에 정해 두고 0.9초 동안 부드럽게 바꾼다. `posture`가 `null`이면(분류 모델 전) 기준 자세로 두고, 미착석이면 아바타를 숨긴다.
+- 좌판에는 `lib/barnes.ts`의 Barnes 24×24 지도를 텍스처로 입히고, 압력 중심을 흰 점으로 표시한다.
+- 드래그로 회전한다. 확대는 Ctrl/⌘ + 스크롤이다. 그냥 스크롤하면 페이지가 내려간다.
+- 최근 60분 기록은 서버 기록 API가 생기기 전까지 브라우저가 연결된 동안 받은 값으로 만든다.
 
 ## 열린 결정
 

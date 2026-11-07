@@ -5,16 +5,16 @@ export type { PostureId };
 
 /** 자세 팔레트. globals.css의 --color-posture-*와 같은 값 */
 export const POSTURE_COLORS: Record<PostureId, string> = {
-  P0: "#2F5BEA",
-  P1: "#F5A524",
-  P2: "#8B5CF6",
-  P3: "#06B6D4",
-  P4: "#F97316",
-  P5: "#E5484D",
+  P0: "#3987E5",
+  P1: "#D95926",
+  P2: "#199E70",
+  P3: "#C98500",
+  P4: "#D55181",
+  P5: "#9085E9",
 };
 
 /** 미착석(자세가 아니라 seated=false) */
-export const AWAY_COLOR = "#CBD5E1";
+export const AWAY_COLOR = "#3A3F45";
 export const AWAY_LABEL = "자리 비움";
 
 export function postureLabel(id: PostureId | null | undefined): string {
