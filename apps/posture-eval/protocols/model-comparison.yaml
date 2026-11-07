@@ -1,0 +1,6 @@
+# 상세설계서 4.2: 입력 구성 A/B/C x 모델 5종, 참가자 단위 Leave-One-Subject-Out.
+name: model-comparison
+input_configs: [A, B, C]
+models: [svm, knn, decision_tree, random_forest, logistic_regression]
+split:
+  type: loso
