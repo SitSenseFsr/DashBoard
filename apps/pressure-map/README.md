@@ -84,6 +84,7 @@ CSV의 한 시점으로 그리려면 `tools.heatmap.samples.load_frame(path, ind
 
 | 경로 | 내용 |
 | --- | --- |
+| `PLAN.md` | 단계별 작업 계획과 진행 상황 |
 | `tools/heatmap/config.py` | 센서 배치와 격자 크기 |
 | `tools/heatmap/weather_interp.py` | 보간 방법 4가지와 `interpolate` |
 | `tools/heatmap/samples.py` | 예시 자세 4종(가상값)과 CSV 한 시점 읽기 |
