@@ -1,10 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
-import { POSTURE_LABELS } from "@/api/live/types";
+import { useLiveSeconds } from "@/api/live";
+import { POSTURE_LABELS, type Balance, type CenterOfPressure, type SensorGrid } from "@/api/live/types";
 import { HeatLegend, SeatHeatmap } from "@/components/charts";
-import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 
 function Panel({ title, aside, children, className }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -15,39 +14,6 @@ function Panel({ title, aside, children, className }: { title: ReactNode; aside?
       </div>
       {children}
     </section>
-  );
-}
-
-/** 현재 자세(추정)와 그 상태가 이어진 시간 */
-export function PosturePanel() {
-  const { lastSecond, session } = useLiveSeconds();
-  const seated = lastSecond?.seated ?? false;
-  const id = seated ? (lastSecond?.posture?.id ?? null) : null;
-  const since = session.stateSinceT;
-  const durMs = lastSecond && since !== null ? lastSecond.t - since : 0;
-  const name = !lastSecond ? "대기 중" : !seated ? "자리 비움" : id ? POSTURE_LABELS[id] : "분류 전";
-  return (
-    <Panel title="현재 자세 (추정)" aside="1초마다 갱신">
-      <div className="flex items-center gap-3.5">
-        <div
-          className="flex size-[52px] flex-none items-center justify-center rounded-[14px] font-mono text-[17px] font-semibold text-page"
-          style={{ background: id ? POSTURE_COLORS[id] : "var(--color-posture-away)" }}
-        >
-          {id ?? "—"}
-        </div>
-        <div className="min-w-0">
-          <div className="text-[26px] font-bold leading-8 text-heading">{name}</div>
-          <div className="text-[13px] text-body">
-            지속 <b className="font-mono font-medium text-heading">{formatClock(durMs)}</b>
-          </div>
-        </div>
-      </div>
-      {seated && !id ? (
-        <p className="text-[12px] text-muted">
-          자세 분류 모델이 아직 없어 서버가 자세를 보내지 않습니다. 아바타는 기준 자세로 둡니다.
-        </p>
-      ) : null}
-    </Panel>
   );
 }
 
@@ -109,10 +75,9 @@ function Bar({ value }: { value: number }) {
 }
 
 /** 좌우(f1)·앞뒤(f2) 균형 */
-export function BalancePanel() {
-  const { lastSecond } = useLiveSeconds();
-  const f1 = lastSecond?.balance.leftRight ?? 0;
-  const f2 = lastSecond?.balance.frontBack ?? 0;
+export function BalancePanel({ balance }: { balance: Balance | null }) {
+  const f1 = balance?.leftRight ?? 0;
+  const f2 = balance?.frontBack ?? 0;
   return (
     <Panel title="균형 지표">
       <Row label="f1 좌우 차이" value={signed(f1)} />
@@ -144,12 +109,10 @@ function Ends({ left, right }: { left: string; right: string }) {
 }
 
 /** 위에서 본 좌판 압력: 센서 16개 값을 Barnes 24×24로 채운 지도와 압력 중심 */
-export function PressureMapPanel() {
-  const { hello, lastSecond } = useLiveSeconds();
-  const layout = hello?.layout ?? DEFAULT_SENSOR_LAYOUT;
+export function PressureMapPanel({ grid, norm, cop }: { grid: SensorGrid; norm: readonly number[] | null; cop: CenterOfPressure | null }) {
   return (
     <Panel title="압력 분포" aside="위에서 본 모습">
-      <SeatHeatmap grid={layout.seat} norm={lastSecond?.norm ?? null} mode="interp" cop={lastSecond?.cop ?? null} />
+      <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} />
       <div className="flex items-center justify-between gap-2">
         <HeatLegend />
         <span className="text-[11px] text-muted">센서 16개 값으로 칸 사이를 채운 추정치</span>

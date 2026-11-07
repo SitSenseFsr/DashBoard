@@ -6,9 +6,9 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CenterOfPressure, PostureId } from "@/api/live/types";
+import type { PostureWeights } from "@/lib/postureBlend";
 import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
-import { POSTURE_COLORS, POSTURE_LABELS } from "@/lib/posture";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
 
 const MODEL_URL = "/models/xbot.glb";
@@ -36,14 +36,19 @@ export interface SeatSceneProps {
   /** 좌판 4×4, matrix[row][col]. row 0 = 앞, col 0 = 앉은 사람의 왼쪽. 값 0~1 */
   matrix: number[][];
   cop: CenterOfPressure | null;
-  postureId: PostureId | null;
+  /** 아바타를 움직이는 방법: 자세 하나로 전환하거나(pose), 자세별 가중치로 섞는다(blend) */
+  drive: AvatarDrive;
   seated: boolean;
+  /** 왼쪽 위 상태 표시 */
+  status: { code: string; name: string; color: string; caption: string };
 }
+
+export type AvatarDrive = { kind: "pose"; id: PostureId } | { kind: "blend"; weights: PostureWeights };
 
 interface SceneApi {
   setTarget: (values: number[]) => void;
   setCop: (cop: CenterOfPressure | null) => void;
-  setPosture: (id: PostureId) => void;
+  setDrive: (drive: AvatarDrive) => void;
   setSeated: (seated: boolean) => void;
   setView: (i: number) => void;
   setBodyMode: (mode: BodyMode) => void;
@@ -51,10 +56,11 @@ interface SceneApi {
 }
 
 /**
- * 3D 착석 뷰. 의자 좌판에 Barnes 보간 압력 지도를 입히고, 아바타(Xbot)를 자세에 맞게 움직인다.
+ * 3D 착석 뷰. 의자 좌판에 Barnes 보간 압력 지도를 입히고, 아바타(Xbot)를 움직인다.
+ * 아바타는 자세 하나로 전환(pose)하거나, 압력에서 나눈 자세별 가중치로 섞어(blend) 연속으로 움직인다.
  * 드래그로 회전, 스크롤로 확대한다. 디자인 시안은 이슈 #29에 있다.
  */
-export function SeatScene({ matrix, cop, postureId, seated }: SeatSceneProps) {
+export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<SceneApi | null>(null);
   const [loading, setLoading] = useState<"loading" | "ready" | "error">("loading");
@@ -77,14 +83,11 @@ export function SeatScene({ matrix, cop, postureId, seated }: SeatSceneProps) {
 
   useEffect(() => apiRef.current?.setTarget(flat), [flat]);
   useEffect(() => apiRef.current?.setCop(cop), [cop]);
-  useEffect(() => apiRef.current?.setPosture(postureId ?? "P0"), [postureId, loading]);
+  useEffect(() => apiRef.current?.setDrive(drive), [drive, loading]);
   useEffect(() => apiRef.current?.setSeated(seated), [seated, loading]);
   useEffect(() => apiRef.current?.setView(view), [view]);
   useEffect(() => apiRef.current?.setBodyMode(bodyMode), [bodyMode, loading]);
 
-  const code = seated ? (postureId ?? "—") : "—";
-  const name = !seated ? "자리 비움" : postureId ? POSTURE_LABELS[postureId] : "분류 전";
-  const dot = seated && postureId ? POSTURE_COLORS[postureId] : "var(--color-muted)";
 
   return (
     <section
@@ -108,9 +111,9 @@ export function SeatScene({ matrix, cop, postureId, seated }: SeatSceneProps) {
         aria-live="polite"
         className="absolute left-4 top-4 flex items-center gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
       >
-        <span className="size-2.5 rounded-full" style={{ background: dot }} />
-        추정 자세 <b className="font-mono font-semibold text-heading">{code}</b>
-        <strong className="text-[15px] text-heading">{name}</strong>
+        <span className="size-2.5 rounded-full" style={{ background: status.color }} />
+        {status.caption} <b className="font-mono font-semibold text-heading">{status.code}</b>
+        <strong className="text-[15px] text-heading">{status.name}</strong>
       </div>
 
       <div className="absolute bottom-4 left-4 hidden rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[12px] text-body sm:block">
@@ -353,6 +356,10 @@ function createScene(
   let bodyMode: BodyMode = "solid";
   let seated = true;
   let currentPosture: string = "P0";
+  // blend 모드: 자세별 가중치로 섞은 목표 자세를 매 프레임 조금씩 따라간다
+  let driveKind: AvatarDrive["kind"] = "pose";
+  let blendWeights: PostureWeights | null = null;
+  const follow = { q: {} as Record<string, THREE.Quaternion>, pos: new THREE.Vector3(), ready: false };
   let tween: {
     from: Record<string, THREE.Quaternion>;
     fromPos: THREE.Vector3;
@@ -403,6 +410,26 @@ function createScene(
       });
     }
   };
+  /** 미리 계산한 자세들을 가중치로 섞어 follow에 넣는다(쿼터니언은 누적 비율로 차례로 slerp) */
+  const computeBlend = () => {
+    const base = baked.get("P0");
+    if (!blendWeights || !base) return;
+    const w = blendWeights;
+    for (const name in rest) {
+      const q = follow.q[name] ?? (follow.q[name] = new THREE.Quaternion());
+      q.copy(base.q[name]);
+      let acc = w.P0;
+      for (const id of ["P1", "P2", "P3", "P4", "P5"] as const) {
+        const target = baked.get(id);
+        if (!target || w[id] <= 1e-4) continue;
+        acc += w[id];
+        q.slerp(target.q[name], w[id] / acc);
+      }
+    }
+    follow.pos.set(0, 0, 0);
+    for (const [id, b] of baked) follow.pos.addScaledVector(b.pos, w[id as PostureId] ?? 0);
+    follow.ready = true;
+  };
   const startTween = (id: string) => {
     const to = baked.get(id);
     if (!model || !to) return;
@@ -441,6 +468,7 @@ function createScene(
         baked.set(id, { q, pos: model.position.clone() });
       }
       applyPose(POSES[currentPosture as PostureId]);
+      if (driveKind === "blend") computeBlend();
       applyBodyMode();
       onLoad("ready");
     })
@@ -479,6 +507,10 @@ function createScene(
       for (const name in rest) bones[name].quaternion.slerpQuaternions(tween.from[name], tween.to.q[name], k);
       model.position.lerpVectors(tween.fromPos, tween.to.pos, k);
       if (k >= 1) tween = null;
+    } else if (driveKind === "blend" && follow.ready && model) {
+      const f = reduceMotion ? 1 : 0.12;
+      for (const name in rest) bones[name].quaternion.slerp(follow.q[name], f);
+      model.position.lerp(follow.pos, f);
     }
     if (camTween) {
       const k = ease(Math.min(1, (now - camTween.t0) / camTween.dur));
@@ -508,11 +540,20 @@ function createScene(
       copMarker.visible = c !== null;
       if (c) copTarget.set(-c.x * SENSOR_HALF_X, copMarker.position.y, -c.y * SENSOR_HALF_Z);
     },
-    setPosture(id) {
+    setDrive(drive) {
+      if (drive.kind === "blend") {
+        driveKind = "blend";
+        tween = null;
+        blendWeights = drive.weights;
+        computeBlend();
+        return;
+      }
       // 모델을 불러오기 전에 바뀐 자세는 currentPosture로 기억했다가 불러온 뒤 바로 적용한다
-      if (id === currentPosture) return;
-      currentPosture = id;
-      startTween(id);
+      const wasBlend = driveKind === "blend";
+      driveKind = "pose";
+      if (drive.id === currentPosture && !wasBlend) return;
+      currentPosture = drive.id;
+      startTween(drive.id);
     },
     setSeated(s) {
       seated = s;
