@@ -7,11 +7,12 @@ import contextlib
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from posture_server.adapters.http import messages
 from posture_server.adapters.source import FrameSource
-from posture_server.sensors.aggregate import summarize_second
+from posture_server.sensors.aggregate import SecondSummary, summarize_second
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
 
@@ -62,10 +63,17 @@ class LiveConfig:
 
 
 class LiveHub:
-    def __init__(self, source: FrameSource, layout: SensorLayout, config: LiveConfig) -> None:
+    def __init__(
+        self,
+        source: FrameSource,
+        layout: SensorLayout,
+        config: LiveConfig,
+        on_second: Callable[[int, SecondSummary], None] | None = None,
+    ) -> None:
         self.source = source
         self.layout = layout
         self.config = config
+        self.on_second = on_second  # e.g. the DB recorder; called once per closed second
         self.clients: set[ClientQueue] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._seq = 0
@@ -154,6 +162,8 @@ class LiveHub:
         summary = summarize_second(
             raws, self.layout.seat, self.config.channel_count, self.config.total_min
         )
+        if self.on_second is not None:
+            self.on_second(end_ms, summary)
         return messages.second(end_ms, summary)
 
     async def _second_clock(self) -> None:

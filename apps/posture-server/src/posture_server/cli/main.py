@@ -10,6 +10,7 @@ from posture_server import __version__
 from posture_server.sensors.layout import DEFAULT_LAYOUT_PATH, load_layout
 
 CHANNEL_COUNT = 16
+DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sitsense.db"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,6 +47,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="SensorLayout JSON (default: seeds/sensor_layout.json)",
     )
     serve.add_argument("--mock-seed", type=int, help="random seed for --source mock")
+    serve.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite file for sessions and per-second records (default: data/sitsense.db)",
+    )
+    serve.add_argument("--no-db", action="store_true", help="run without storing anything")
+    serve.add_argument(
+        "--away-timeout",
+        type=float,
+        default=30,
+        help="seconds the seat may stay empty before the session ends (default: 30)",
+    )
     serve.add_argument("--log-level", default="info", choices=["debug", "info", "warning"])
     return parser
 
@@ -69,7 +83,15 @@ def serve(args: argparse.Namespace) -> None:
         from posture_server.adapters.serial.reader import SerialReader
 
         source = SerialReader(args.serial_port, CHANNEL_COUNT)
-    app = create_app(source, layout, CHANNEL_COUNT, args.seated_total_min)
+    recorder = None
+    if not args.no_db:
+        from posture_server.adapters.db.recorder import Recorder
+        from posture_server.adapters.db.store import Store
+        from posture_server.sessions.tracker import SessionTracker
+
+        recorder = Recorder(Store(args.db, layout), SessionTracker(args.away_timeout))
+        logging.getLogger(__name__).info("storing to %s", args.db)
+    app = create_app(source, layout, CHANNEL_COUNT, args.seated_total_min, recorder)
     uvicorn.run(
         app, host=args.host, port=args.port_http, log_level=args.log_level, access_log=False
     )
@@ -83,6 +105,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--port-http must be between 1 and 65535")
         if args.seated_total_min < 0:
             parser.error("--seated-total-min must be >= 0")
+        if args.away_timeout <= 0:
+            parser.error("--away-timeout must be > 0")
         if args.serial_port and args.source != "serial":
             parser.error("--serial-port only applies to --source serial")
         serve(args)
