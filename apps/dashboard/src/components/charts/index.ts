@@ -4,12 +4,12 @@ export {
   BackrestHeatmap,
   HeatLegend,
   SeatHeatmap,
-  bilinear,
   toMatrix,
   type BackrestHeatmapProps,
   type HeatmapMode,
   type SeatHeatmapProps,
 } from "./PressureHeatmap";
+export { Seat3D } from "./Seat3D";
 export { Sparkline } from "./Sparkline";
 export {
   TrendAreaChart,

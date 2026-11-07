@@ -1,6 +1,6 @@
 # dashboard
 
-Next.js 웹 대시보드. 지금은 한 화면(`/`)에 압력 분포와 주요 지표 추이만 보여 준다. 사이드바, 상태 카드, 기록·Calibration·설정 화면은 화면이 복잡해서 일단 뺐다(#19).
+Next.js 웹 대시보드. 지금은 한 화면(`/`)에 압력 분포만 보여 준다. 사이드바, 상태 카드, 기록·Calibration·설정 화면은 화면이 복잡해서 일단 뺐다(#19).
 
 ## 책임 경계
 
@@ -24,11 +24,11 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | 경로 | 내용 |
 | --- | --- |
 | `src/app/` | 라우트. `/` 실시간 하나 |
-| `src/features/live/` | 좌판 4×4와 등받이 2×3 히트맵, CoP, 주요 지표 추이, 연결 안내 |
+| `src/features/live/` | 좌판 4×4와 등받이 2×3 히트맵(격자·보간·입체), CoP, 연결 안내 |
 | `src/api/generated/` | OpenAPI에서 생성한 클라이언트와 타입 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
 | `src/components/` | 여러 화면이 함께 쓰는 UI. `ui/` 카드·배지·토글, `charts/` 스파크라인·면 차트·도넛·히트맵, `layout/` 본문 틀 |
-| `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`) |
+| `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`), 좌판 보간(`barnes.ts`) |
 | `public/` | 정적 파일 |
 
 ## 실행 방법

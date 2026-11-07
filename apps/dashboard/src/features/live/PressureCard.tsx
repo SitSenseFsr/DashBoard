@@ -9,6 +9,7 @@ import { finite } from "@/lib/posture";
 const MODES = [
   { value: "grid", label: "격자" },
   { value: "interp", label: "보간" },
+  { value: "3d", label: "입체" },
 ] as const;
 
 const signed = (v: number) => {
@@ -19,7 +20,7 @@ const signed = (v: number) => {
 /** 좌판 4×4, 등받이 2×3, 압력 중심. 값은 second 메시지(1초 중앙값)를 쓴다 */
 export function PressureCard() {
   const { hello, lastSecond } = useLiveSeconds();
-  const [mode, setMode] = useState<HeatmapMode>("grid");
+  const [mode, setMode] = useState<HeatmapMode>("3d");
   const layout = hello?.layout ?? DEFAULT_SENSOR_LAYOUT;
   const back = lastSecond?.back ?? null;
   const cop = lastSecond?.cop ?? null;
@@ -41,6 +42,15 @@ export function PressureCard() {
             mode={mode}
             cop={cop}
           />
+          {mode === "interp" ? (
+            <p className="mt-2 text-[11px] leading-4 text-muted">
+              Barnes 2회 패스 보간, 24×24칸. 값은 시각화용 추정치입니다.
+            </p>
+          ) : mode === "3d" ? (
+            <p className="mt-2 text-[11px] leading-4 text-muted">
+              압력이 높을수록 깊게 꺼집니다. 드래그해서 돌리고, 두 번 누르면 처음 각도로 돌아옵니다. 값은 시각화용 추정치입니다.
+            </p>
+          ) : null}
         </div>
         <div className="w-[150px]">
           <div className="mb-2 flex items-center justify-between">
