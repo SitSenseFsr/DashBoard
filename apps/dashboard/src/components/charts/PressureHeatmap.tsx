@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import type { CenterOfPressure, SensorGrid } from "@/api/live/types";
-import { HEAT_GRADIENT_CSS, heatColor, heatRgb, heatTextColor } from "@/lib/heatColor";
+import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
+import { HEAT_GRADIENT_CSS, heatColor, heatTextColor } from "@/lib/heatColor";
 import { cn } from "../ui/cn";
 
 export type HeatmapMode = "grid" | "interp";
@@ -17,65 +18,50 @@ export function toMatrix(grid: SensorGrid, values: readonly number[] | null | un
   return m;
 }
 
-const INTERP_RES = 32;
+const CANVAS_PX = 512;
 
-/** rows×cols 격자를 칸 중심 기준 쌍선형 보간으로 res×res로 늘린다 */
-export function bilinear(matrix: number[][], res = INTERP_RES): Float32Array {
-  const rows = matrix.length;
-  const cols = matrix[0]?.length ?? 0;
-  const out = new Float32Array(res * res);
-  if (!rows || !cols) return out;
-  for (let py = 0; py < res; py++) {
-    const gy = Math.min(rows - 1, Math.max(0, ((py + 0.5) / res) * rows - 0.5));
-    const y0 = Math.floor(gy);
-    const y1 = Math.min(rows - 1, y0 + 1);
-    const ty = gy - y0;
-    for (let px = 0; px < res; px++) {
-      const gx = Math.min(cols - 1, Math.max(0, ((px + 0.5) / res) * cols - 0.5));
-      const x0 = Math.floor(gx);
-      const x1 = Math.min(cols - 1, x0 + 1);
-      const tx = gx - x0;
-      const top = matrix[y0][x0] * (1 - tx) + matrix[y0][x1] * tx;
-      const bottom = matrix[y1][x0] * (1 - tx) + matrix[y1][x1] * tx;
-      out[py * res + px] = top * (1 - ty) + bottom * ty;
-    }
-  }
-  return out;
-}
-
+/** Barnes 보간 48×48 칸을 하나씩 칠한다 */
 function InterpolatedCanvas({ matrix, label }: { matrix: number[][]; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const rows = matrix.length;
+  const cols = matrix[0]?.length ?? 0;
+  const kernel = useMemo(() => (rows && cols ? makeBarnesKernel(rows, cols) : null), [rows, cols]);
 
   useEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const values = bilinear(matrix);
-    const small = document.createElement("canvas");
-    small.width = INTERP_RES;
-    small.height = INTERP_RES;
-    const sctx = small.getContext("2d");
-    if (!sctx) return;
-    const img = sctx.createImageData(INTERP_RES, INTERP_RES);
-    for (let i = 0; i < values.length; i++) {
-      const [r, g, b] = heatRgb(values[i]);
-      img.data[i * 4] = r;
-      img.data[i * 4 + 1] = g;
-      img.data[i * 4 + 2] = b;
-      img.data[i * 4 + 3] = 255;
+    if (!canvas || !ctx || !kernel) return;
+    const n = kernel.n;
+    const field = barnesGrid(kernel, matrix, "fade");
+    const size = canvas.width;
+
+    // 48×48 칸을 하나씩 그린다. 칸 색은 그 칸 값의 연속 색이다
+    const edge = (i: number) => Math.round((i / n) * size);
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        ctx.fillStyle = heatColor(field[gy * n + gx]);
+        ctx.fillRect(edge(gx), edge(gy), edge(gx + 1) - edge(gx), edge(gy + 1) - edge(gy));
+      }
     }
-    sctx.putImageData(img, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(small, 0, 0, canvas.width, canvas.height);
-  }, [matrix]);
+    // 칸 경계선
+    ctx.beginPath();
+    for (let i = 1; i < n; i++) {
+      const p = edge(i) + 0.5;
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, size);
+      ctx.moveTo(0, p);
+      ctx.lineTo(size, p);
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+    ctx.stroke();
+  }, [matrix, kernel]);
 
   return (
     <canvas
       ref={ref}
-      width={512}
-      height={512}
+      width={CANVAS_PX}
+      height={CANVAS_PX}
       role="img"
       aria-label={label}
       className="absolute inset-0 size-full rounded-[12px]"
@@ -97,7 +83,8 @@ export interface SeatHeatmapProps {
 
 /**
  * 좌판 히트맵. 위가 앞(무릎 쪽), 왼쪽이 앉은 사람의 왼쪽이다.
- * grid: 칸마다 센서 id와 값, interp: 32×32 쌍선형 보간. CoP는 흰 테두리의 파란 점.
+ * grid: 칸마다 센서 id와 값, interp: Barnes 2회 패스 48×48 보간(가장자리 감쇠) 칸.
+ * CoP는 흰 테두리의 파란 점.
  */
 export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHeatmapProps) {
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);

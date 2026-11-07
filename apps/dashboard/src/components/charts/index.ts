@@ -4,7 +4,6 @@ export {
   BackrestHeatmap,
   HeatLegend,
   SeatHeatmap,
-  bilinear,
   toMatrix,
   type BackrestHeatmapProps,
   type HeatmapMode,

@@ -28,7 +28,7 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | `src/api/generated/` | OpenAPI에서 생성한 클라이언트와 타입 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
 | `src/components/` | 여러 화면이 함께 쓰는 UI. `ui/` 카드·배지·토글, `charts/` 스파크라인·면 차트·도넛·히트맵, `layout/` 본문 틀 |
-| `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`) |
+| `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`), 좌판 보간(`barnes.ts`) |
 | `public/` | 정적 파일 |
 
 ## 실행 방법
