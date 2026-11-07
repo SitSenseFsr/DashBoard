@@ -1,10 +1,13 @@
 /**
- * 압력 색 척도: 낮음 #EEF2FF → 중간 primary #2F5BEA → 높음 #E5484D.
+ * 압력 색 척도(Velostat 압력 매트릭스처럼): 낮음 파랑 → 하늘 → 청록 → 노랑 → 주황 → 높음 빨강.
  * 입력은 0~1(norm). 범위를 벗어나면 잘라 쓴다.
  */
 export const HEAT_STOPS: ReadonlyArray<readonly [number, readonly [number, number, number]]> = [
-  [0, [0xee, 0xf2, 0xff]],
-  [0.5, [0x2f, 0x5b, 0xea]],
+  [0, [0x2b, 0x3f, 0xc4]],
+  [0.25, [0x2f, 0x8f, 0xea]],
+  [0.45, [0x3c, 0xc7, 0xb0]],
+  [0.65, [0xf2, 0xd2, 0x3a]],
+  [0.82, [0xf5, 0x87, 0x2a]],
   [1, [0xe5, 0x48, 0x4d]],
 ];
 
