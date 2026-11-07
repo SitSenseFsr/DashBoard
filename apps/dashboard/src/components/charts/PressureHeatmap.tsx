@@ -104,7 +104,7 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
       <EdgeLabel className={cn("col-start-1 row-start-2", edge)}>좌</EdgeLabel>
       <div className="relative col-start-2 row-start-2 aspect-square w-full">
         {mode === "3d" ? (
-          <Seat3D matrix={matrix} label="좌판 압력 입체 지도" />
+          <Seat3D matrix={matrix} label="좌판 압력, 기울여 본 모습" />
         ) : mode === "grid" ? (
           <div
             className="absolute inset-0 grid gap-1"
@@ -137,7 +137,7 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
             })}
           </div>
         ) : (
-          <InterpolatedCanvas matrix={matrix} label="좌판 압력 보간 히트맵" />
+          <InterpolatedCanvas matrix={matrix} label="좌판 압력, 위에서 본 모습" />
         )}
         {flat && copLeft !== null && copTop !== null ? (
           <span
