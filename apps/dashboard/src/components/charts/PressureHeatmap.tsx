@@ -144,21 +144,7 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
             })}
           </div>
         ) : (
-          <>
-            <InterpolatedCanvas matrix={matrix} label="좌판 압력 보간 히트맵" />
-            {/* 센서 위치 표시 */}
-            {sorted.map((s) => (
-              <span
-                key={s.id}
-                className="absolute size-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/70"
-                style={{
-                  left: `${(s.col + 0.5) * cellFracX * 100}%`,
-                  top: `${(s.row + 0.5) * cellFracY * 100}%`,
-                }}
-                aria-hidden
-              />
-            ))}
-          </>
+          <InterpolatedCanvas matrix={matrix} label="좌판 압력 보간 히트맵" />
         )}
         {copLeft !== null && copTop !== null ? (
           <span
