@@ -66,6 +66,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.add_argument("--log-level", default="info", choices=["debug", "info", "warning"])
 
+    from posture_server.cli.collect import add_arguments
+
+    collect = sub.add_parser(
+        "collect", help="guide a subject through labelled data collection (stop serve first)"
+    )
+    add_arguments(collect)
+
     openapi = sub.add_parser("openapi", help="write the REST API's OpenAPI document")
     openapi.add_argument(
         "--out",
@@ -99,9 +106,7 @@ def serve(args: argparse.Namespace) -> None:
 
     store = Store(":memory:" if args.no_db else args.db, layout)
     logging.getLogger(__name__).info("storing to %s", "memory" if args.no_db else args.db)
-    app = create_app(
-        source, layout, CHANNEL_COUNT, args.seated_total_min, store, args.away_timeout
-    )
+    app = create_app(source, layout, CHANNEL_COUNT, args.seated_total_min, store, args.away_timeout)
     uvicorn.run(
         app, host=args.host, port=args.port_http, log_level=args.log_level, access_log=False
     )
@@ -136,6 +141,16 @@ def main(argv: list[str] | None = None) -> None:
         if args.serial_port and args.source != "serial":
             parser.error("--serial-port only applies to --source serial")
         serve(args)
+    elif args.command == "collect":
+        from posture_server.cli.collect import run
+
+        if args.serial_port and args.source != "serial":
+            parser.error("--serial-port only applies to --source serial")
+        if args.seated_total_min < 0:
+            parser.error("--seated-total-min must be >= 0")
+        if min(args.rounds, args.prep_sec, args.measure_sec, args.calibration_sec) < 1:
+            parser.error("--rounds, --prep-sec, --measure-sec and --calibration-sec must be >= 1")
+        run(args)
     elif args.command == "openapi":
         write_openapi(args.out)
 
