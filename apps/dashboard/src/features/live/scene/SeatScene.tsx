@@ -5,13 +5,33 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { CenterOfPressure, PostureId } from "@/api/live/types";
 import type { PostureWeights } from "@/lib/postureBlend";
 import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
+import {
+  attachAnatomy,
+  CAUTION,
+  computeRisk,
+  createRiskState,
+  LABEL_BONE,
+  paintSkin,
+  REGION_LABELS,
+  RISK_KEYS,
+  riskLevel,
+  setupRiskSkin,
+  updateAnatomy,
+  type Anatomy,
+  type Risk,
+  type RiskAngles,
+  type SkinWindow,
+} from "./bodyRisk";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
 
 const MODEL_URL = "/models/xbot.glb";
+const SKELETON_URL = "/models/skeleton.glb";
+const POSTURE_ORDER = ["P0", "P1", "P2", "P3", "P4", "P5"] as const;
 const VIEWS = [
   { label: "기본", pos: [-2.15, 1.4, 2.5] },
   { label: "정면", pos: [0, 1.2, 3.2] },
@@ -41,6 +61,17 @@ export interface SeatSceneProps {
   seated: boolean;
   /** 왼쪽 위 상태 표시 */
   status: { code: string; name: string; color: string; caption: string };
+  /** 부위 부담 지속 시간: 실시간은 실제 시간, 데모·리플레이는 1초 = 1분 */
+  riskTime?: "real" | "demo";
+  /** 부위 부담 보기가 켜져 있는 동안 0.2초마다 부른다. 끄면 null */
+  onRisk?: (snapshot: RiskSnapshot | null) => void;
+}
+
+export interface RiskSnapshot {
+  risk: Risk;
+  angles: RiskAngles;
+  /** 해부학 골격: 불러오는 중 / 준비됨 / 실패(피부 색만 표시) */
+  anatomy: "loading" | "ready" | "error";
 }
 
 export type AvatarDrive = { kind: "pose"; id: PostureId } | { kind: "blend"; weights: PostureWeights };
@@ -52,6 +83,9 @@ interface SceneApi {
   setSeated: (seated: boolean) => void;
   setView: (i: number) => void;
   setBodyMode: (mode: BodyMode) => void;
+  setRisk: (on: boolean) => void;
+  setRiskTime: (t: "real" | "demo") => void;
+  setOnRisk: (fn: ((s: RiskSnapshot | null) => void) | undefined) => void;
   dispose: () => void;
 }
 
@@ -60,12 +94,13 @@ interface SceneApi {
  * 아바타는 자세 하나로 전환(pose)하거나, 압력에서 나눈 자세별 가중치로 섞어(blend) 연속으로 움직인다.
  * 드래그로 회전, 스크롤로 확대한다. 디자인 시안은 이슈 #29에 있다.
  */
-export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps) {
+export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<SceneApi | null>(null);
   const [loading, setLoading] = useState<"loading" | "ready" | "error">("loading");
   const [view, setView] = useState(0);
   const [bodyMode, setBodyMode] = useState<BodyMode>("solid");
+  const [riskOn, setRiskOn] = useState(false);
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
@@ -87,6 +122,9 @@ export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps
   useEffect(() => apiRef.current?.setSeated(seated), [seated, loading]);
   useEffect(() => apiRef.current?.setView(view), [view]);
   useEffect(() => apiRef.current?.setBodyMode(bodyMode), [bodyMode, loading]);
+  useEffect(() => apiRef.current?.setOnRisk(onRisk), [onRisk, loading]);
+  useEffect(() => apiRef.current?.setRiskTime(riskTime), [riskTime, loading]);
+  useEffect(() => apiRef.current?.setRisk(riskOn), [riskOn, loading]);
 
 
   return (
@@ -105,6 +143,14 @@ export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps
       <div className="absolute right-4 top-4 flex flex-wrap justify-end gap-2">
         <Seg label="시점" options={VIEWS.map((v, i) => ({ value: i, label: v.label }))} value={view} onChange={setView} />
         <Seg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
+        <button
+          type="button"
+          aria-pressed={riskOn}
+          onClick={() => setRiskOn((v) => !v)}
+          className="h-[34px] rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.78)] px-3 text-[12px] font-medium text-body hover:text-heading aria-pressed:border-[#6b4a22] aria-pressed:bg-[#2b2113] aria-pressed:text-warning"
+        >
+          부위 부담 보기
+        </button>
       </div>
 
       <div
@@ -116,8 +162,17 @@ export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps
         <strong className="text-[15px] text-heading">{status.name}</strong>
       </div>
 
-      <div className="absolute bottom-4 left-4 hidden rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[12px] text-body sm:block">
-        드래그로 회전 · Ctrl/⌘ + 스크롤로 확대
+      <div className="absolute bottom-4 left-4 hidden max-w-[50%] rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[12px] text-body sm:block">
+        {riskOn ? (
+          <>
+            자세 습관 안내용 추정치이며 의료 진단이 아닙니다 · 골격 모델: BodyParts3D, © DBCLS,{" "}
+            <a href="https://creativecommons.org/licenses/by-sa/2.1/jp/deed.en" target="_blank" rel="noopener noreferrer" className="underline">
+              CC BY-SA 2.1 JP
+            </a>
+          </>
+        ) : (
+          "드래그로 회전 · Ctrl/⌘ + 스크롤로 확대"
+        )}
       </div>
       <div className="absolute bottom-4 right-4 flex items-center gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 font-mono text-[12px] text-body">
         <span>압력 0.00</span>
@@ -355,6 +410,19 @@ function createScene(
   const baked = new Map<string, { q: Record<string, THREE.Quaternion>; pos: THREE.Vector3 }>();
   let bodyMode: BodyMode = "solid";
   let seated = true;
+  // 부위 부담 보기(#33)
+  const riskState = createRiskState(performance.now());
+  const riskWeights = [1, 0, 0, 0, 0, 0];
+  let riskOn = false;
+  let minutesPerSecond = 1 / 60;
+  let onRisk: ((s: RiskSnapshot | null) => void) | undefined;
+  let skins: SkinWindow[] = [];
+  let anatomy: Anatomy | null = null;
+  let anatomyState: RiskSnapshot["anatomy"] = "loading";
+  let anatomyRequested = false;
+  let lastPaint = 0;
+  let lastEmit = 0;
+  const SKIN_BASE = new THREE.Color(0xd3d8de);
   let currentPosture: string = "P0";
   // blend 모드: 자세별 가중치로 섞은 목표 자세를 매 프레임 조금씩 따라간다
   let driveKind: AvatarDrive["kind"] = "pose";
@@ -400,7 +468,9 @@ function createScene(
   };
   const applyBodyMode = () => {
     const ghost = bodyMode === "ghost";
-    bodyMat.transparent = ghost;
+    // 부위 부담 보기: 정점별 투명도로 투영 창을 낸다
+    const xwin = riskOn && anatomy !== null;
+    bodyMat.transparent = ghost || xwin;
     bodyMat.opacity = ghost ? 0.26 : 1;
     bodyMat.needsUpdate = true;
     if (model) {
@@ -469,12 +539,90 @@ function createScene(
       }
       applyPose(POSES[currentPosture as PostureId]);
       if (driveKind === "blend") computeBlend();
+      skins = setupRiskSkin(model, bodyMat);
       applyBodyMode();
       onLoad("ready");
+      if (riskOn) loadAnatomy();
     })
     .catch(() => {
       if (!disposed) onLoad("error");
     });
+
+  /** 해부학 골격은 처음 켤 때 한 번만 불러온다(약 5 MB) */
+  const loadAnatomy = () => {
+    if (anatomyRequested || !model) return;
+    anatomyRequested = true;
+    anatomyState = "loading";
+    new GLTFLoader()
+      .loadAsync(SKELETON_URL)
+      .then((g) => {
+        if (disposed || !model) return;
+        anatomy = attachAnatomy(g.scene, model, bones, rest);
+        anatomyState = "ready";
+        applyBodyMode();
+      })
+      .catch(() => {
+        anatomyState = "error";
+      });
+  };
+
+  // 설명 라벨(주의 이상 부위 상위 3개). 뼈 왼쪽에 두어 투영된 뼈를 가리지 않는다
+  const labelRenderer = new CSS2DRenderer();
+  Object.assign(labelRenderer.domElement.style, { position: "absolute", inset: "0", pointerEvents: "none" });
+  host.appendChild(labelRenderer.domElement);
+  const labels = [0, 1, 2].map(() => {
+    const el = document.createElement("div");
+    Object.assign(el.style, {
+      padding: "4px 8px",
+      borderRadius: "7px",
+      fontSize: "12px",
+      fontWeight: "600",
+      whiteSpace: "nowrap",
+      boxShadow: "0 2px 10px rgba(0,0,0,0.35)",
+    });
+    const o = new CSS2DObject(el);
+    o.center.set(1.12, 0.5);
+    o.visible = false;
+    scene.add(o);
+    return o;
+  });
+  const updateLabels = (on: boolean) => {
+    const list = RISK_KEYS.filter((k) => riskState.risk[k] >= CAUTION)
+      .sort((a, b) => riskState.risk[b] - riskState.risk[a])
+      .slice(0, 3);
+    labels.forEach((o, i) => {
+      const k = list[i];
+      o.visible = on && !!k;
+      if (!k) return;
+      const b = bones[LABEL_BONE[k]];
+      if (!b) return;
+      b.getWorldPosition(o.position);
+      if (k === "ischL" || k === "ischR") o.position.y -= 0.1;
+      if (k === "hipL" || k === "hipR") {
+        bones[k === "hipL" ? "LeftUpLeg" : "RightUpLeg"].getWorldPosition(_a);
+        o.position.lerp(_a, 0.3);
+      }
+      const level = riskLevel(riskState.risk[k]);
+      o.element.textContent = `${REGION_LABELS[k]} 부담 ${level}`;
+      o.element.style.background = level === "높음" ? "#e5484d" : "#f2b263";
+      o.element.style.color = level === "높음" ? "#fff" : "#1b1408";
+    });
+  };
+  const stepRisk = (now: number) => {
+    if (!model) return;
+    computeRisk(riskState, bones, riskWeights, shown, now, minutesPerSecond);
+    const on = riskOn && seated && bodyMode !== "off";
+    if (anatomy) updateAnatomy(anatomy, riskState.risk, on);
+    if (riskOn && now - lastPaint > 100) {
+      paintSkin(skins, riskState.risk, on, anatomy !== null, SKIN_BASE);
+      lastPaint = now;
+    }
+    updateLabels(on);
+    if (riskOn && onRisk && now - lastEmit > 200) {
+      lastEmit = now;
+      onRisk({ risk: { ...riskState.risk }, angles: { ...riskState.angles }, anatomy: anatomyState });
+    }
+  };
 
   // 시점 전환
   let camTween: { from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number } | null = null;
@@ -484,6 +632,7 @@ function createScene(
     const h = host.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
+    labelRenderer.setSize(w, h);
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     camera.aspect = w / h;
@@ -527,8 +676,10 @@ function createScene(
     }
     if (moved) drawHeat();
     copMarker.position.lerp(copTarget, reduceMotion ? 1 : 0.15);
+    stepRisk(now);
     controls.update();
     renderer.render(scene, camera);
+    labelRenderer.render(scene, camera);
   });
 
   return {
@@ -545,12 +696,14 @@ function createScene(
         driveKind = "blend";
         tween = null;
         blendWeights = drive.weights;
+        POSTURE_ORDER.forEach((id, i) => (riskWeights[i] = drive.weights[id] ?? 0));
         computeBlend();
         return;
       }
       // 모델을 불러오기 전에 바뀐 자세는 currentPosture로 기억했다가 불러온 뒤 바로 적용한다
       const wasBlend = driveKind === "blend";
       driveKind = "pose";
+      POSTURE_ORDER.forEach((id, i) => (riskWeights[i] = id === drive.id ? 1 : 0));
       if (drive.id === currentPosture && !wasBlend) return;
       currentPosture = drive.id;
       startTween(drive.id);
@@ -571,6 +724,24 @@ function createScene(
       bodyMode = mode;
       applyBodyMode();
     },
+    setRisk(on) {
+      if (on === riskOn) return;
+      riskOn = on;
+      if (on) loadAnatomy();
+      applyBodyMode();
+      paintSkin(skins, riskState.risk, on, anatomy !== null, SKIN_BASE);
+      if (!on) {
+        updateLabels(false);
+        if (anatomy) updateAnatomy(anatomy, riskState.risk, false);
+        onRisk?.(null);
+      }
+    },
+    setRiskTime(t) {
+      minutesPerSecond = t === "real" ? 1 / 60 : 1;
+    },
+    setOnRisk(fn) {
+      onRisk = fn;
+    },
     dispose() {
       disposed = true;
       renderer.setAnimationLoop(null);
@@ -588,6 +759,7 @@ function createScene(
       heatTex.dispose();
       renderer.dispose();
       renderer.domElement.remove();
+      labelRenderer.domElement.remove();
     },
   };
 }

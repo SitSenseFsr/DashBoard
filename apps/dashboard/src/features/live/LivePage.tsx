@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
@@ -8,9 +8,10 @@ import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
 import { useApi, useQuery } from "@/api/rest";
 import { BaselineNotice, MockSitterPanel } from "./BaselinePanels";
+import { BodyRiskPanel } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { PostureControlPanel, type ControlMode, type Sliders } from "./PostureControlPanel";
-import { type AvatarDrive, SeatScene } from "./scene/SeatScene";
+import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
 import { AlertPanel, BalancePanel, PressureMapPanel } from "./SidePanels";
 import { type ReplayControls, type ReplayState, TimelineCard } from "./TimelineCard";
 import { entryAt, useRecentTimeline } from "./timelineStore";
@@ -63,6 +64,8 @@ export function LivePage() {
   const [demo, setDemo] = useState(false);
   const entries = useRecentTimeline(lastSecond);
   const [replay, setReplay] = useState<ReplayState | null>(null);
+  const [riskSnap, setRiskSnap] = useState<RiskSnapshot | null>(null);
+  const onRisk = useCallback((s: RiskSnapshot | null) => setRiskSnap(s), []);
   const endRef = useRef(0);
   const startRef = useRef(0);
   useEffect(() => {
@@ -238,7 +241,15 @@ export function LivePage() {
       <div className="flex flex-wrap items-start gap-5">
         <div className="min-w-0 flex-[999_1_640px] lg:sticky lg:top-4">
           <div className="h-[70vh] min-h-[480px] lg:h-[min(80vh,760px)]">
-            <SeatScene matrix={view.matrix} cop={view.cop} drive={drive} seated={view.seated} status={status} />
+            <SeatScene
+              matrix={view.matrix}
+              cop={view.cop}
+              drive={drive}
+              seated={view.seated}
+              status={status}
+              riskTime={mode === "live" && !replayEntry ? "real" : "demo"}
+              onRisk={onRisk}
+            />
           </div>
         </div>
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
@@ -270,6 +281,7 @@ export function LivePage() {
             onDemo={setDemo}
           />
           <AlertPanel override={replayEntry ? { active: replayEntry.alert, postureId: replayEntry.alertPosture } : undefined} />
+          {riskSnap ? <BodyRiskPanel snapshot={riskSnap} /> : null}
           <MockSitterPanel />
           <BalancePanel balance={view.balance} />
           <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />

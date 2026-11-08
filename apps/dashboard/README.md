@@ -38,7 +38,7 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
 | `src/components/` | 여러 화면이 함께 쓰는 UI. `ui/` 카드·배지·토글, `charts/` 스파크라인·면 차트·도넛·히트맵, `layout/` 본문 틀 |
 | `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`), 좌판 보간(`barnes.ts`) |
-| `public/` | 정적 파일. `models/xbot.glb`는 아바타 모델(Mixamo 리그가 든 Xbot)이다 |
+| `public/` | 정적 파일. `models/xbot.glb`는 아바타 모델(Mixamo 리그가 든 Xbot), `models/skeleton.glb`는 해부학 골격(BodyParts3D, CC BY-SA 2.1 JP)이다. 출처는 `models/ATTRIBUTION.md` |
 
 ## 실행 방법
 
@@ -74,6 +74,10 @@ npm run gen:api      # ../posture-server/contracts/openapi.json → src/api/gene
   - 자세 선택: P0~P5 예시값과 고정 자세로 그린다. 데모 자동 재생이 있다.
 - 패턴 유사도는 자세별 예시 압력값과의 거리(소프트맥스)다. 자세 분류 모델의 확률이 아니다. 예시값(`TEMPLATES`)은 디자인 시안에서 손으로 정한 값이라, 실측이나 개인 Baseline이 생기면 바꾼다.
 - 좌판에는 `lib/barnes.ts`의 Barnes 24×24 지도를 텍스처로 입히고, 압력 중심을 흰 점으로 표시한다.
+- **부위 부담 보기**(오른쪽 위 버튼, #33·#40): 자세에 따라 부담이 커질 수 있는 부위 10곳(목, 등 위쪽, 허리, 꼬리뼈·골반, 좌우 좌골, 좌우 고관절, 좌우 어깨)을 0~1로 추정한다(`scene/bodyRisk.ts`).
+  - 몸통·목은 아바타 뼈 각도를 REBA 구간으로 점수화하고, 골반·좌골·고관절·어깨는 자세별 부담 표를 자세 비율대로 섞는다. 좌골은 좌판 뒤쪽 두 줄 압력도 반영한다. 점수에 시간 가중(0.8배에서 시작해 같은 자세가 15분 이어지면 1.0배)을 곱한다(실시간은 실제 시간, 데모·리플레이는 1초 = 1분).
+  - 주의(0.4) 이상인 부위만 그 주변 피부가 투명해지고, 아바타 뼈대에 붙인 해부학 골격이 비쳐 보인다. 상위 3개 부위에 라벨을 붙이고, 오른쪽에 부위별 점수와 각도 패널을 띄운다.
+  - 골격(약 5 MB)은 처음 켤 때 한 번만 불러온다. 의료 진단이 아닌 자세 습관 안내용 추정치이고, 임계값은 데모용이라 실측으로 다시 맞춘다.
 - 드래그로 회전한다. 확대는 Ctrl/⌘ + 스크롤이다. 그냥 스크롤하면 페이지가 내려간다.
 - 서버에 지금 앉은 사람의 Baseline이 있으면, 실시간 모드의 아바타는 `TEMPLATES.P0` 대신 그 사람의 Baseline 센서 평균을 기준으로 변화량을 나눈다.
 - 서버를 `--source mock`으로 띄우면 오른쪽에 "샘플 착석자 조작" 카드가 보인다. 합성 착석자를 45초 기울이거나 잠깐 일으켜 알림과 Calibration을 시험한다.
