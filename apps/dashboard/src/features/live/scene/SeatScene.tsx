@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -38,6 +38,36 @@ const BODY_MODES = [
   { value: "off", label: "숨김" },
 ] as const;
 type BodyMode = (typeof BODY_MODES)[number]["value"];
+const QUALITY_MODES = [
+  { value: "auto", label: "자동" },
+  { value: "high", label: "고화질" },
+  { value: "light", label: "가볍게" },
+] as const;
+export type SceneQuality = (typeof QUALITY_MODES)[number]["value"];
+const QUALITY_KEY = "sitsense.sceneQuality";
+/** 자동 모드: 2초 평균 fps가 이보다 낮은 구간이 두 번 이어지면 가벼운 모드로 바꾼다 */
+const AUTO_LIGHT_FPS = 40;
+
+const QUALITY_EVENT = "sitsense:scene-quality";
+function subscribeQuality(fn: () => void): () => void {
+  window.addEventListener(QUALITY_EVENT, fn);
+  window.addEventListener("storage", fn);
+  return () => {
+    window.removeEventListener(QUALITY_EVENT, fn);
+    window.removeEventListener("storage", fn);
+  };
+}
+
+/** 저장소를 못 쓰는 브라우저(개인 정보 보호 모드 등)에서는 이 값만 쓴다 */
+let memQuality: SceneQuality = "auto";
+function readQuality(): SceneQuality {
+  try {
+    const v = window.localStorage.getItem(QUALITY_KEY);
+    return v === "high" || v === "light" || v === "auto" ? v : memQuality;
+  } catch {
+    return memQuality;
+  }
+}
 
 /** 좌판 위 히트맵 크기(미터)와, 그 안에서 센서가 놓인 범위(0.15~0.85)의 반폭 */
 const HEAT_W = SEAT.w - 0.02;
@@ -85,6 +115,8 @@ interface SceneApi {
   setRisk: (on: boolean) => void;
   setRiskTime: (t: "real" | "demo") => void;
   setRiskPosture: (id: PostureId | null) => void;
+  setQuality: (q: SceneQuality) => void;
+  setOnLight: (fn: (light: boolean, fps: number | null) => void) => void;
   setOnRisk: (fn: ((s: RiskSnapshot | null) => void) | undefined) => void;
   dispose: () => void;
 }
@@ -101,6 +133,16 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   const [view, setView] = useState(0);
   const [bodyMode, setBodyMode] = useState<BodyMode>("solid");
   const [riskOn, setRiskOn] = useState(false);
+  // 화질 설정은 브라우저에 저장한다(다른 탭과도 맞춘다)
+  const quality = useSyncExternalStore(subscribeQuality, readQuality, () => "auto" as SceneQuality);
+  const [lightInfo, setLightInfo] = useState<{ light: boolean; fps: number | null }>({ light: false, fps: null });
+  const changeQuality = (q: SceneQuality) => {
+    memQuality = q;
+    try {
+      window.localStorage.setItem(QUALITY_KEY, q);
+    } catch {}
+    window.dispatchEvent(new Event(QUALITY_EVENT));
+  };
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
@@ -126,6 +168,8 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   useEffect(() => apiRef.current?.setRiskTime(riskTime), [riskTime, loading]);
   useEffect(() => apiRef.current?.setRisk(riskOn), [riskOn, loading]);
   useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
+  useEffect(() => apiRef.current?.setOnLight((light, fps) => setLightInfo({ light, fps })), [loading]);
+  useEffect(() => apiRef.current?.setQuality(quality), [quality, loading]);
 
 
   return (
@@ -174,6 +218,14 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
         ) : (
           "드래그로 회전 · Ctrl/⌘ + 스크롤로 확대"
         )}
+      </div>
+      <div className="absolute bottom-[68px] right-4 flex items-center gap-2">
+        {quality === "auto" && lightInfo.light ? (
+          <span className="rounded-lg border border-card-border bg-[rgba(14,16,18,0.78)] px-2.5 py-1.5 text-[11px] text-warning">
+            느려서 가벼운 모드로 바꿨어요{lightInfo.fps !== null ? ` (${lightInfo.fps}fps)` : ""}
+          </span>
+        ) : null}
+        <Seg label="화질" options={QUALITY_MODES} value={quality} onChange={changeQuality} />
       </div>
       <div className="absolute bottom-4 right-4 flex items-center gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 font-mono text-[12px] text-body">
         <span>압력 0.00</span>
@@ -229,7 +281,8 @@ function createScene(
 ): SceneApi {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const fullRatio = Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(fullRatio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -516,6 +569,42 @@ function createScene(
   };
 
   let disposed = false;
+
+  // 화질: 가벼운 모드면 해상도 배율 1, 그림자 끔, 피부 칠하기 간격 늘림. 자동이면 느릴 때 스스로 켠다
+  let quality: SceneQuality = "auto";
+  let autoLight = false;
+  let light = false;
+  let onLight: ((light: boolean, fps: number | null) => void) | undefined;
+  const lightHooks: Array<(light: boolean) => void> = [];
+  let fpsFrames = 0;
+  let fpsSince = performance.now();
+  let slowWindows = 0;
+  let lastFps: number | null = null;
+  const applyQuality = () => {
+    const next = quality === "light" || (quality === "auto" && autoLight);
+    if (next !== light) {
+      light = next;
+      renderer.setPixelRatio(light ? 1 : fullRatio);
+      key.castShadow = !light;
+      resize();
+      lightHooks.forEach((h) => h(light));
+    }
+    onLight?.(light, lastFps);
+  };
+  const measureFps = (now: number) => {
+    fpsFrames++;
+    const dt = now - fpsSince;
+    if (dt < 2000) return;
+    lastFps = Math.round((fpsFrames * 1000) / dt);
+    fpsFrames = 0;
+    fpsSince = now;
+    if (quality !== "auto" || autoLight || document.hidden) return;
+    slowWindows = lastFps < AUTO_LIGHT_FPS ? slowWindows + 1 : 0;
+    if (slowWindows >= 2) {
+      autoLight = true;
+      applyQuality();
+    }
+  };
   new GLTFLoader()
     .loadAsync(MODEL_URL)
     .then((gltf) => {
@@ -578,7 +667,7 @@ function createScene(
     computeRisk(riskState, bones, riskWeights, shown, now, minutesPerSecond);
     const on = riskOn && seated && bodyMode !== "off";
     if (anatomy) updateAnatomy(anatomy, riskState.risk, on);
-    if (riskOn && now - lastPaint > 100) {
+    if (riskOn && now - lastPaint > (light ? 250 : 100)) {
       paintSkin(skins, riskState.risk, on, anatomy !== null, SKIN_BASE);
       lastPaint = now;
     }
@@ -614,6 +703,7 @@ function createScene(
   host.addEventListener("wheel", onWheel, { capture: true });
 
   renderer.setAnimationLoop((now: number) => {
+    measureFps(now);
     if (tween && model) {
       const k = ease(Math.min(1, (now - tween.t0) / tween.dur));
       for (const name in rest) bones[name].quaternion.slerpQuaternions(tween.from[name], tween.to.q[name], k);
@@ -705,6 +795,16 @@ function createScene(
     },
     setRiskTime(t) {
       minutesPerSecond = t === "real" ? 1 / 60 : 1;
+    },
+    setQuality(q) {
+      quality = q;
+      if (q !== "auto") autoLight = false;
+      slowWindows = 0;
+      applyQuality();
+    },
+    setOnLight(fn) {
+      onLight = fn;
+      fn(light, lastFps);
     },
     setOnRisk(fn) {
       onRisk = fn;
