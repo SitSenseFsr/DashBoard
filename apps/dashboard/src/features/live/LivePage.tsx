@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
@@ -11,7 +11,8 @@ import { LiveHeader } from "./LiveHeader";
 import { PostureControlPanel, type ControlMode, type Sliders } from "./PostureControlPanel";
 import { type AvatarDrive, SeatScene } from "./scene/SeatScene";
 import { AlertPanel, BalancePanel, PressureMapPanel } from "./SidePanels";
-import { TimelineCard } from "./TimelineCard";
+import { type ReplayControls, type ReplayState, TimelineCard } from "./TimelineCard";
+import { entryAt, useRecentTimeline } from "./timelineStore";
 
 /** 직접 조작의 자동 움직임: 여러 자세를 천천히 오가는 가상 착석 시나리오 [lr, fb, slump] */
 const AUTO_KEYS: ReadonlyArray<readonly [number, number, number]> = [
@@ -40,6 +41,60 @@ export function LivePage() {
   const [auto, setAuto] = useState(false);
   const [pickId, setPickId] = useState<PostureId>("P0");
   const [demo, setDemo] = useState(false);
+  const entries = useRecentTimeline(lastSecond);
+  const [replay, setReplay] = useState<ReplayState | null>(null);
+  const endRef = useRef(0);
+  const startRef = useRef(0);
+  useEffect(() => {
+    endRef.current = entries.length ? entries[entries.length - 1].t : 0;
+    startRef.current = entries.length ? entries[0].t : 0;
+  }, [entries]);
+
+  // 리플레이: 재생 중이면 기록 시각을 speed배로 앞으로 옮긴다. 끝에 닿으면 멈춘다
+  const playing = replay?.playing ?? false;
+  const speed = replay?.speed ?? 60;
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    const step = (now: number) => {
+      acc += (now - last) * speed;
+      last = now;
+      if (acc >= 33 * speed) {
+        const adv = acc;
+        acc = 0;
+        setReplay((r) => {
+          if (!r) return r;
+          const t = Math.min(endRef.current, r.t + adv);
+          return { ...r, t, playing: t < endRef.current };
+        });
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, speed]);
+
+  const replayControls: ReplayControls = {
+    onStart: () => {
+      setMode("live");
+      setAuto(false);
+      setDemo(false);
+      setReplay({ playing: true, speed: 60, t: startRef.current });
+    },
+    onToggle: () =>
+      setReplay((r) =>
+        r ? (r.playing ? { ...r, playing: false } : { ...r, playing: true, t: r.t >= endRef.current ? startRef.current : r.t }) : r,
+      ),
+    onSpeed: (sp) => setReplay((r) => (r ? { ...r, speed: sp } : r)),
+    onSeek: (t) => {
+      setMode("live");
+      setReplay((r) => (r ? { ...r, t } : { playing: false, speed: 60, t }));
+    },
+    onExit: () => setReplay(null),
+  };
+  const replayEntry = replay ? entryAt(entries, replay.t) : null;
 
   // 직접 조작: 자동 움직임
   useEffect(() => {
@@ -77,6 +132,18 @@ export function LivePage() {
 
   // 화면에 그릴 값: 모드에 따라 실시간 센서, 가상 센서, 자세 예시값 중 하나
   const view = useMemo(() => {
+    if (replayEntry) {
+      const matrix = toMatrix(grid, replayEntry.norm);
+      return {
+        matrix,
+        values: matrix.flat(),
+        seated: replayEntry.seated,
+        cop: replayEntry.cop,
+        balance: replayEntry.balance,
+        norm: replayEntry.norm,
+        serverPosture: replayEntry.posture,
+      };
+    }
     if (mode === "live") {
       const matrix = toMatrix(grid, lastSecond?.norm ?? null);
       const values = matrix.flat();
@@ -95,7 +162,7 @@ export function LivePage() {
     const matrix = Array.from({ length: grid.rows }, (_, r) => values.slice(r * grid.cols, r * grid.cols + grid.cols));
     const stats = pressureStats(values, grid.rows, grid.cols);
     return { matrix, values, seated: true, cop: stats.cop, balance: stats.balance, norm: toChannelOrder(grid, values), serverPosture: null };
-  }, [mode, grid, lastSecond, sliders, pickId]);
+  }, [mode, grid, lastSecond, sliders, pickId, replayEntry]);
 
   const sim = useMemo(() => (view.seated ? similarity(view.values) : null), [view]);
   const drive = useMemo<AvatarDrive>(
@@ -112,7 +179,13 @@ export function LivePage() {
   const fromServer = mode === "live" && view.serverPosture !== null;
   const title = !lastSecond && mode === "live" ? "대기 중" : !view.seated ? "자리 비움" : shownId ? POSTURE_LABELS[shownId] : "분류 전";
   const durMs = lastSecond && session.stateSinceT !== null ? lastSecond.t - session.stateSinceT : 0;
-  const meta =
+  const meta = replayEntry ? (
+    <>
+      리플레이 <b className="font-mono font-medium text-heading">{new Date(replayEntry.t).toLocaleTimeString("ko-KR", { hour12: false })}</b>
+      {" · "}
+      {replay?.speed}배속
+    </>
+  ) :
     mode === "live" ? (
       <>
         지속 <b className="font-mono font-medium text-heading">{formatClock(durMs)}</b>
@@ -127,7 +200,7 @@ export function LivePage() {
     );
 
   const status = {
-    caption: mode === "live" ? (fromServer ? "추정 자세" : "가까운 패턴") : mode === "manual" ? "가상 센서" : "자세 선택",
+    caption: replayEntry ? "리플레이" : mode === "live" ? (fromServer ? "추정 자세" : "가까운 패턴") : mode === "manual" ? "가상 센서" : "자세 선택",
     code: shownId ?? "—",
     name: !view.seated ? "자리 비움" : shownId ? POSTURE_LABELS[shownId] : "분류 전",
     color: shownId ? POSTURE_COLORS[shownId] : "var(--color-muted)",
@@ -147,6 +220,7 @@ export function LivePage() {
           <PostureControlPanel
             mode={mode}
             onMode={(m) => {
+              setReplay(null);
               setMode(m);
               if (m === "manual") setAuto(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
               if (m !== "pick") setDemo(false);
@@ -170,12 +244,12 @@ export function LivePage() {
             demo={demo}
             onDemo={setDemo}
           />
-          <AlertPanel />
+          <AlertPanel override={replayEntry ? { active: replayEntry.alert, postureId: replayEntry.alertPosture } : undefined} />
           <BalancePanel balance={view.balance} />
           <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />
         </aside>
       </div>
-      <TimelineCard />
+      <TimelineCard entries={entries} replay={replay} controls={replayControls} />
     </div>
   );
 }

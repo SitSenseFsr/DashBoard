@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useLiveSeconds } from "@/api/live";
-import { POSTURE_LABELS, type Balance, type CenterOfPressure, type SensorGrid } from "@/api/live/types";
+import { POSTURE_LABELS, type Balance, type CenterOfPressure, type PostureId, type SensorGrid } from "@/api/live/types";
 import { HeatLegend, SeatHeatmap } from "@/components/charts";
 
 function Panel({ title, aside, children, className }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
@@ -17,10 +17,10 @@ function Panel({ title, aside, children, className }: { title: ReactNode; aside?
   );
 }
 
-/** 기준 자세 이탈 알림 상태 */
-export function AlertPanel() {
+/** 기준 자세 이탈 알림 상태. override가 있으면(리플레이) 그 값을 보인다 */
+export function AlertPanel({ override }: { override?: { active: boolean; postureId: PostureId | null } | null }) {
   const { lastSecond, hello } = useLiveSeconds();
-  const alert = lastSecond?.alert ?? null;
+  const alert = override !== undefined ? override : (lastSecond?.alert ?? null);
   const thresholdSec = Math.round((hello?.alert.thresholdMs ?? 30000) / 1000);
   const on = alert?.active ?? false;
   const label = alert?.postureId ? POSTURE_LABELS[alert.postureId] : "이탈";
