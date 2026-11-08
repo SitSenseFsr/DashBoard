@@ -3,23 +3,23 @@
  * CSS 변수를 직접 읽지 못하는 곳에서만 쓴다. 값을 바꾸면 globals.css도 같이 바꾼다.
  */
 export const colors = {
-  page: "#F4F6FB",
-  surface: "#FFFFFF",
-  cardBorder: "#E9EDF5",
-  grid: "#EEF1F6",
-  heading: "#0F172A",
-  body: "#475569",
-  muted: "#94A3B8",
-  primary: "#2F5BEA",
-  primaryHover: "#2449C7",
-  primarySoft: "#EEF2FF",
-  success: "#16A34A",
-  successSoft: "#ECFDF3",
-  warning: "#F5A524",
-  warningSoft: "#FFF7E6",
+  page: "#0E1012",
+  surface: "#16191C",
+  cardBorder: "#262A2F",
+  grid: "#262A2F",
+  heading: "#ECEDED",
+  body: "#A9AEB4",
+  muted: "#8C9298",
+  primary: "#3987E5",
+  primaryHover: "#2F74C7",
+  primarySoft: "#1D2A3A",
+  success: "#3DBE7A",
+  successSoft: "#14201A",
+  warning: "#F2B263",
+  warningSoft: "#241D14",
   danger: "#E5484D",
-  dangerSoft: "#FEF2F2",
-  away: "#CBD5E1",
+  dangerSoft: "#2A1617",
+  away: "#3A3F45",
 } as const;
 
 export type Tone = "primary" | "success" | "warning" | "danger" | "neutral" | "violet" | "cyan";
@@ -28,9 +28,9 @@ export type Tone = "primary" | "success" | "warning" | "danger" | "neutral" | "v
 export const toneColors: Record<Tone, { bg: string; fg: string }> = {
   primary: { bg: colors.primarySoft, fg: colors.primary },
   success: { bg: colors.successSoft, fg: colors.success },
-  warning: { bg: colors.warningSoft, fg: "#B7791F" },
+  warning: { bg: colors.warningSoft, fg: colors.warning },
   danger: { bg: colors.dangerSoft, fg: colors.danger },
-  neutral: { bg: "#F1F5F9", fg: colors.body },
-  violet: { bg: "#F3EEFF", fg: "#8B5CF6" },
-  cyan: { bg: "#E6F9FC", fg: "#0891B2" },
+  neutral: { bg: "#2A2F35", fg: colors.body },
+  violet: { bg: "#231F3A", fg: "#9085E9" },
+  cyan: { bg: "#13272B", fg: "#3BB8CC" },
 };
