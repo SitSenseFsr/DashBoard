@@ -24,7 +24,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 
 | 인터페이스 | 쓰는 앱 | 명세 위치 |
 | --- | --- | --- |
-| REST API(OpenAPI) | `dashboard` | 코드에서 생성 |
+| REST API(OpenAPI) | `dashboard` | 코드에서 생성. `uv run posture-server openapi`가 `contracts/openapi.json`을 쓴다 |
 | WebSocket 실시간 스트림 | `dashboard` | `contracts/` |
 | `export-features` CLI. 원본 프레임과 54차원 특징을 내보낸다 | `posture-eval` | `contracts/` |
 | `replay` CLI. 저장된 세션을 다시 분석해 초 단위 판단과 알림을 내보낸다 | `posture-eval` | `contracts/` |
@@ -33,6 +33,20 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 이 앱이 쓰는 외부 인터페이스는 `seat-firmware`의 시리얼 프로토콜 하나다.
 
 요구사항 명세서의 기능을 세부 기능으로 나누고 화면과 인터페이스에 대응시킨 표는 [contracts/features.md](contracts/features.md)에 있다. REST API는 이 표를 바탕으로 명세 초안을 정한 뒤 코드로 만든다.
+
+### REST API
+
+경로 앞에 `/api`를 붙인다. 오류는 모두 `{ "code": "...", "message": "..." }`로 돌려준다. JSON 필드는 camelCase다.
+
+| 경로 | 하는 일 |
+| --- | --- |
+| `GET/POST /api/users`, `PATCH /api/users/{id}` | 프로필 목록, 추가, 이름 바꾸기. 비밀번호 없는 프로필이다 |
+| `GET/PUT /api/active-user` | 지금 의자에 앉은 사용자. 바꾸면 열린 세션을 닫고 `hello`를 다시 보낸다 |
+| `GET/PATCH /api/users/{id}/settings` | 지속 판단 시간(`thresholdSec`, 5~600)과 알림 방식(`alertMethod`) |
+| `POST /api/calibrations`, `GET /api/calibrations/current`, `DELETE /api/calibrations/{id}` | 지금 앉은 사용자의 Calibration 시작, 상태, 취소. 진행 상황은 WS `calibration` 메시지로도 온다 |
+| `GET /api/users/{id}/baselines`, `GET /api/users/{id}/baselines/active`, `POST /api/baselines/{id}/activate` | Baseline 이력, 사용 중인 것, 이전 것 다시 쓰기 |
+| `GET /api/alerts?userId=&from=&to=` | 알림 이력 |
+| `POST /api/mock/stand`, `POST /api/mock/lean` | `--source mock`에서만. 합성 착석자를 일으키거나 한쪽으로 기울인다. 하드웨어 없이 Calibration과 알림을 시험할 때 쓴다. mock 소스에서 Calibration을 시작하면 그때부터 합성 착석자의 흔들림이 1/5로 줄어든다(기준 자세로 앉은 것처럼). 기울이기가 끝나면 이 자세로 돌아온다 |
 
 ## 폴더
 
@@ -45,7 +59,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | `src/posture_server/features/` | f1~f5, 변화량, 입력 구성 A, B, C |
 | `src/posture_server/posture/` | 자세 분류 체계, 모델 로드와 추론, 다수결 안정화 |
 | `src/posture_server/episodes/` | 이탈 지속시간과 알림 상태 머신. PostureEpisode와 AlertEvent를 만든다 |
-| `src/posture_server/sessions/` | 세션 수명주기. calibration, 측정, 학습 데이터 수집 |
+| `src/posture_server/sessions/` | 세션 수명주기(`tracker.py`)와 1초마다의 작업 순서(`monitor.py`: 세션, Calibration, 자세 판단, 알림, 저장) |
 | `src/posture_server/adapters/serial/` | 프레임 파싱과 검증, 재연결, 진동 명령 송신, 녹화 파일 재생 |
 | `src/posture_server/adapters/mock/` | 하드웨어 없이 쓰는 합성 프레임 생성기(`serve --source mock`) |
 | `src/posture_server/adapters/db/` | SQLite 스키마, 마이그레이션, 조회 |
@@ -67,10 +81,21 @@ uv run pytest                              # 테스트
 uv run ruff check .                        # 린트
 ```
 
-- 서버는 `http://127.0.0.1:8000`에서 `GET /health`와 `WS /ws/live`(`contracts/ws-live.md`)를 연다.
+- 서버는 `http://127.0.0.1:8000`에서 `GET /health`, `WS /ws/live`(`contracts/ws-live.md`), REST `/api`(`contracts/openapi.json`, 실행 중에는 `/docs`)를 연다.
 - 포트를 직접 지정하려면 `--serial-port /dev/cu.usbserial-0001`(Windows는 `COM5`)을 붙인다. 다른 옵션은 `uv run posture-server serve --help`에 있다.
-- 지금 구현된 범위는 프레임 중계, 1초 집계, 자동 세션과 1초 기록 저장까지다. `second.back`, `second.posture`, `second.alert`는 `null`이다.
-- 기본으로 `data/sitsense.db`에 저장한다. `--db <파일>`로 위치를 바꾸고, `--no-db`면 저장하지 않는다. `.db` 파일은 커밋하지 않는다(`.gitignore`).
+- 지금 구현된 범위: 프레임 중계, 1초 집계, 자동 세션과 1초 기록 저장, 프로필, Calibration과 Baseline, Baseline 대비 규칙 자세 판단, 5회 다수결, 이탈 지속시간, 대시보드 알림과 알림 이력. `second.back`은 `null`이다.
+- 기본으로 `data/sitsense.db`에 저장한다. `--db <파일>`로 위치를 바꾸고, `--no-db`면 메모리에만 두고 끄면 사라진다. `.db` 파일은 커밋하지 않는다(`.gitignore`).
+- REST API를 바꾸면 `uv run posture-server openapi`로 `contracts/openapi.json`을 다시 만들고, `dashboard`에서 타입을 다시 생성한다.
+
+### 자세 판단과 알림
+
+1. Baseline이 없으면 판단하지 않는다(`second.posture`, `second.alert`가 `null`). 대시보드는 Calibration을 안내한다.
+2. 1초마다 Baseline 대비 f1(좌우), f2(앞뒤) 변화량을 본다(`posture/rules.py`). 허용 폭은 `max(0.15, 3 × Baseline 표준편차)`다. 둘 다 허용 폭 안이면 P0, 넘으면 더 많이 넘은 쪽으로 P1(앞), P2(뒤), P3(왼쪽), P4(오른쪽)다. P5는 등받이가 없어서 내지 않는다.
+3. 최근 유효 판단 5개의 다수결로 확정한다(상세설계서 4.3.2). 동률이면 이전 확정을 유지한다.
+4. P1~P5가 이어진 시간을 센다. 사용자의 `thresholdSec`(기본 30초)에 닿으면 알림을 한 번 켠다. P0으로 돌아오거나 자리를 비우면 끈다(상세설계서 4.4).
+5. 같은 자세가 이어진 구간을 `posture_episode`에, 알림을 `alert_event`에 저장한다.
+
+이 규칙은 `posture-eval`의 학습 모델이 생기기 전까지 쓰는 임시 판단이다. 진동 알림은 펌웨어 명령 형식이 정해지지 않아 보내지 않는다. 알림 방식이 `vibration`이어도 대시보드에만 표시하고 로그를 남긴다.
 
 ## DB
 
@@ -80,12 +105,14 @@ uv run ruff check .                        # 린트
 
 | 테이블 | 언제 |
 | --- | --- |
-| `user` | 처음 실행할 때 `기본 사용자`(id 1) 하나를 만든다. 사용자 관리는 다음 단계다 |
+| `user` | 처음 실행할 때 `기본 사용자`(id 1) 하나를 만든다. 프로필은 REST로 추가한다 |
+| `app_setting` | 지금 앉은 사용자 id(`active_user_id`). 설계서에 없는 테이블이다 |
+| `baseline` | Calibration이 끝날 때 새 행. 그 사용자의 다른 Baseline은 `is_active = 0`이 된다 |
+| `posture_episode` | 확정된 자세가 바뀔 때마다 한 구간. `change_type`은 지속 판단 시간 이상이면 `sustained`, 짧으면 `transient`, P0이면 `NULL` |
+| `alert_event` | 알림이 켜질 때 `raised`, 꺼질 때 `resolved`와 `resolved_at` |
 | `sensor_layout` | 실행할 때마다 `seeds/sensor_layout.json`을 그대로 옮긴다 |
 | `session` | 착석하면 시작, 자리를 `--away-timeout`초(기본 30) 넘게 비우면 종료. 종료 시각은 마지막으로 앉아 있던 초의 끝이다. 서버를 끄면 열린 세션을 닫고, 비정상 종료로 남은 세션은 다음 실행 때 마지막 기록 시각으로 닫는다 |
 | `sensor_frame`, `sensor_value`, `posture_record` | 세션이 열려 있는 동안 1초마다 한 묶음. 잠깐 일어난 초도 `is_seated = 0`으로 남긴다 |
-
-`baseline`, `posture_episode`, `alert_event`는 테이블만 있고 아직 채우지 않는다.
 
 설계서와 다르게 정한 것:
 
@@ -93,9 +120,10 @@ uv run ruff check .                        # 린트
 - `sensor_frame.seq`는 ESP32 순번이 아니라 서버가 매기는 1초 순번이다. 20Hz 수신 누락은 새로 더한 `frame_count`(그 1초에 집계한 프레임 수)로 본다.
 - `sensor_value.raw_value`는 20Hz 원시값이 아니라 1초 중앙값이다. 연결된 좌판 센서 16개만 저장한다.
 - `posture_record`는 표(p26)대로 `frame_id`로 프레임에 1:1 연결한다. ERD 그림(p23)의 `session_id`, `recorded_at`은 쓰지 않는다.
-- `lr_ratio`, `fb_ratio`는 `second.balance`와 같은 f1, f2(-1~1)다. `seat_back_ratio`, `posture`, `confidence`는 아직 `NULL`이다.
+- `lr_ratio`, `fb_ratio`는 `second.balance`와 같은 f1, f2(-1~1)다. `posture`는 확정된 자세이고, 확정 전이면 `NULL`이다. `seat_back_ratio`, `confidence`는 아직 `NULL`이다.
+- `baseline.sensor_mean`, `sensor_std`는 0~1 정규화 값의 JSON이다. 연결된 좌판 센서 16개만 담는다. 표본 표준편차가 아니라 설계서 3.3.2 식대로 1/N이다.
 - `sensor_layout`에 `channel` 열을 더했다.
-- `session.mode`는 `normal`(일반 측정)과 `calibration`을 쓴다. 지금은 `normal`만 만든다.
+- `session.mode`는 `normal`(일반 측정)과 `calibration`을 쓴다. Calibration을 시작하거나 끝내면, 사용자를 바꾸면 열린 세션을 닫고 다음 착석에서 새 세션을 연다.
 - 위 표의 `simulate`는 당분간 `serve --source mock`이 대신한다. 녹화 파일 재생은 아직 없다.
 
 ## 열린 결정

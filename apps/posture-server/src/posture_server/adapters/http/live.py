@@ -7,14 +7,15 @@ import contextlib
 import logging
 import time
 from collections import deque
-from collections.abc import Callable
 from dataclasses import dataclass
 
+from posture_server.adapters.db.store import iso
 from posture_server.adapters.http import messages
 from posture_server.adapters.source import FrameSource
-from posture_server.sensors.aggregate import SecondSummary, summarize_second
+from posture_server.sensors.aggregate import summarize_second
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
+from posture_server.sessions.monitor import SeatMonitor
 
 log = logging.getLogger(__name__)
 
@@ -68,12 +69,14 @@ class LiveHub:
         source: FrameSource,
         layout: SensorLayout,
         config: LiveConfig,
-        on_second: Callable[[int, SecondSummary], None] | None = None,
+        monitor: SeatMonitor | None = None,
     ) -> None:
         self.source = source
         self.layout = layout
         self.config = config
-        self.on_second = on_second  # e.g. the DB recorder; called once per closed second
+        self.monitor = monitor  # sessions, calibration, posture, alerts; once per second
+        if monitor is not None:
+            monitor.on_change = self.broadcast_hello
         self.clients: set[ClientQueue] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._seq = 0
@@ -106,6 +109,9 @@ class LiveHub:
         queue = ClientQueue()
         queue.put(messages.dumps(self.hello()))
         queue.put(messages.dumps(self.status()))
+        cal = self.monitor.calibration_status() if self.monitor is not None else None
+        if cal is not None and not cal.finished:
+            queue.put(messages.dumps(messages.calibration(_now_ms(), cal)))
         self.clients.add(queue)
         log.info("client connected (%d open)", len(self.clients))
         return queue
@@ -120,9 +126,25 @@ class LiveHub:
             )
 
     def hello(self) -> dict:
+        m = self.monitor
+        user = m.user() if m is not None else None
+        baseline = m.baseline if m is not None else None
         return messages.hello(
-            self.source.name, self.config.channel_count, self.layout, self.config.total_min
+            self.source.name,
+            self.config.channel_count,
+            self.layout,
+            self.config.total_min,
+            user={"id": user.user_id, "name": user.name} if user else None,
+            baseline=None
+            if baseline is None or baseline.created_ms is None
+            else {"id": baseline.baseline_id, "createdAt": iso(baseline.created_ms)},
+            threshold_ms=m.threshold_ms if m is not None else messages.ALERT_THRESHOLD_MS,
+            alert_method=m.alert_method if m is not None else "dashboard",
         )
+
+    def broadcast_hello(self) -> None:
+        """Re-send hello when the user, their settings or their Baseline changed."""
+        self._broadcast(self.hello())
 
     def status(self) -> dict:
         return messages.status(_now_ms(), self.source.state.snapshot())
@@ -152,8 +174,9 @@ class LiveHub:
             self._buckets.setdefault(bucket, []).append(raw)
         self._broadcast(messages.frame(Frame(t_ms=t_ms, seq=self._seq, raw=raw)), is_frame=True)
 
-    def close_second(self, end_ms: int) -> dict:
-        """Summarize the frames received in [end_ms - 1000, end_ms) into a ``second``."""
+    def close_second(self, end_ms: int) -> list[dict]:
+        """Summarize the frames received in [end_ms - 1000, end_ms) into a ``second``
+        (and a ``calibration`` message while one runs)."""
         start_ms = end_ms - 1000
         raws = self._buckets.pop(start_ms, [])
         for stale in [b for b in self._buckets if b < start_ms]:
@@ -162,9 +185,13 @@ class LiveHub:
         summary = summarize_second(
             raws, self.layout.seat, self.config.channel_count, self.config.total_min
         )
-        if self.on_second is not None:
-            self.on_second(end_ms, summary)
-        return messages.second(end_ms, summary)
+        if self.monitor is None:
+            return [messages.second(end_ms, summary)]
+        r = self.monitor.on_second(end_ms, summary)
+        out = [messages.second(end_ms, summary, r.posture, r.deviation_ms, r.alert)]
+        if r.calibration is not None:
+            out.append(messages.calibration(end_ms, r.calibration))
+        return out
 
     async def _second_clock(self) -> None:
         last = 0
@@ -173,7 +200,8 @@ class LiveHub:
             boundary = max(now_ms - now_ms % 1000 + 1000, last + 1000)
             await asyncio.sleep(max(0, boundary - now_ms) / 1000 + SECOND_GRACE_S)
             last = boundary
-            self._broadcast(self.close_second(boundary))
+            for message in self.close_second(boundary):
+                self._broadcast(message)
 
     # status ----------------------------------------------------------------------------
 

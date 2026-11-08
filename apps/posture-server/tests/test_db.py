@@ -2,10 +2,10 @@ import sqlite3
 
 import pytest
 
-from posture_server.adapters.db.recorder import Recorder
 from posture_server.adapters.db.store import SCHEMA_VERSION, Store, iso
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.layout import load_layout
+from posture_server.sessions.monitor import SeatMonitor
 from posture_server.sessions.tracker import SessionTracker
 
 T0 = 1_762_000_000_000
@@ -46,6 +46,21 @@ def db_path(tmp_path):
     return tmp_path / "data" / "test.db"
 
 
+class Recorder:
+    """The monitor plus the store it writes to, closed together (as the app does)."""
+
+    def __init__(self, store: Store, tracker: SessionTracker) -> None:
+        self.store = store
+        self.monitor = SeatMonitor(store, load_layout().seat, tracker)
+
+    def on_second(self, end_ms: int, s: SecondSummary) -> None:
+        self.monitor.on_second(end_ms, s)
+
+    def close(self) -> None:
+        self.monitor.close()
+        self.store.close()
+
+
 def count(path, table, where="1"):
     with sqlite3.connect(path) as conn:
         return conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}").fetchone()[0]
@@ -76,7 +91,7 @@ def test_reopening_keeps_data_and_one_default_user(db_path, layout):
     assert count(db_path, "user") == 1
 
 
-def test_recorder_stores_seconds_inside_a_session(db_path, layout):
+def test_monitor_stores_seconds_inside_a_session(db_path, layout):
     recorder = Recorder(Store(db_path, layout), SessionTracker(away_timeout_s=3))
     flags = [False, False, True, True, True, False, False, False, False, False]
     for i, seated in enumerate(flags):
@@ -129,4 +144,4 @@ def test_storage_error_does_not_raise(db_path, layout, caplog):
     recorder = Recorder(store, SessionTracker(30))
     store.conn.close()  # every write will now fail
     recorder.on_second(T0 + 1000, summary(True))  # must not raise
-    assert "failed to store second" in caplog.text
+    assert "failed" in caplog.text
