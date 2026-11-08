@@ -7,6 +7,7 @@ from typing import Any
 
 from posture_server import __version__
 from posture_server.adapters.source import SerialSnapshot
+from posture_server.baseline.calibration import CalibrationStatus
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
@@ -15,13 +16,30 @@ NOMINAL_FRAME_HZ = 20
 ALERT_THRESHOLD_MS = 30_000
 DECIMALS = 4
 
+# 상세설계서 4.1 표 8
+POSTURE_LABELS = {
+    "P0": "기준 자세",
+    "P1": "전방 기울임",
+    "P2": "후방 기울임",
+    "P3": "좌측 기울임",
+    "P4": "우측 기울임",
+    "P5": "구부정한 자세",
+}
+
 
 def dumps(message: dict[str, Any]) -> str:
     return json.dumps(message, ensure_ascii=False, separators=(",", ":"))
 
 
 def hello(
-    source: str, channel_count: int, layout: SensorLayout, total_min: float
+    source: str,
+    channel_count: int,
+    layout: SensorLayout,
+    total_min: float,
+    user: dict[str, Any] | None = None,
+    baseline: dict[str, Any] | None = None,
+    threshold_ms: int = ALERT_THRESHOLD_MS,
+    alert_method: str = "dashboard",
 ) -> dict[str, Any]:
     return {
         "type": "hello",
@@ -31,7 +49,9 @@ def hello(
         "frameHz": NOMINAL_FRAME_HZ,
         "layout": layout.to_dict(),
         "seated": {"totalMin": total_min},
-        "alert": {"thresholdMs": ALERT_THRESHOLD_MS},
+        "alert": {"thresholdMs": threshold_ms, "method": alert_method},
+        "user": user,
+        "baseline": baseline,
     }
 
 
@@ -50,7 +70,13 @@ def frame(f: Frame) -> dict[str, Any]:
     return {"type": "frame", "t": f.t_ms, "seq": f.seq, "raw": list(f.raw)}
 
 
-def second(t_ms: int, s: SecondSummary) -> dict[str, Any]:
+def second(
+    t_ms: int,
+    s: SecondSummary,
+    posture: str | None = None,
+    deviation_ms: int = 0,
+    alert: tuple[bool, int | None, str | None] | None = None,
+) -> dict[str, Any]:
     return {
         "type": "second",
         "t": t_ms,
@@ -67,6 +93,29 @@ def second(t_ms: int, s: SecondSummary) -> dict[str, Any]:
             "frontBack": round(s.balance[1], DECIMALS),
         },
         "back": None,
-        "posture": None,
-        "alert": None,
+        "posture": None
+        if posture is None
+        else {"id": posture, "label": POSTURE_LABELS[posture], "deviationMs": deviation_ms},
+        "alert": None
+        if alert is None
+        else {"active": alert[0], "sinceMs": alert[1], "postureId": alert[2]},
+    }
+
+
+def calibration(t_ms: int, c: CalibrationStatus) -> dict[str, Any]:
+    return {"type": "calibration", "t": t_ms, **calibration_body(c)}
+
+
+def calibration_body(c: CalibrationStatus) -> dict[str, Any]:
+    """Shared by the WS message and the REST responses."""
+    return {
+        "id": c.calibration_id,
+        "userId": c.user_id,
+        "state": c.state,
+        "round": c.round,
+        "rounds": c.rounds,
+        "roundSeconds": c.round_seconds,
+        "collected": c.collected,
+        "warning": c.warning,
+        "baselineId": c.baseline_id,
     }

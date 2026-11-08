@@ -1,4 +1,4 @@
--- SitSense SQLite schema, version 1. 상세설계서 5.1(ERD)의 9개 테이블을 따른다.
+-- SitSense SQLite schema, version 2. 상세설계서 5.1(ERD)의 9개 테이블을 따른다.
 -- 시간은 모두 UTC ISO 8601 문자열(예: 2026-11-08T03:12:45.000Z)로 저장한다.
 -- 설계서와 다른 점은 README "DB" 절에 적는다.
 
@@ -92,3 +92,12 @@ CREATE TABLE IF NOT EXISTS alert_event (
     status      TEXT    NOT NULL,  -- 'raised' | 'resolved'
     resolved_at TEXT
 );
+
+-- version 2: 서버 설정값(지금 앉은 사용자 등). 설계서에 없는 테이블이다
+CREATE TABLE IF NOT EXISTS app_setting (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_baseline_user ON baseline (user_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_alert_event_time ON alert_event (alerted_at);

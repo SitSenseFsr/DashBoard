@@ -5,9 +5,10 @@
 ## 연결
 
 - 경로: `ws://<host>:8000/ws/live`
-- 방향: 서버 → 클라이언트만. 클라이언트가 보내는 메시지는 아직 없다. Calibration 명령은 나중에 REST로 추가한다.
+- 방향: 서버 → 클라이언트만. 클라이언트가 보내는 메시지는 없다. 사용자 선택, 설정, Calibration 명령은 REST(`/api`, `contracts/openapi.json`)로 한다.
 - 형식: 텍스트 프레임 하나에 JSON 객체 하나. `type` 필드로 구분한다. 클라이언트는 모르는 `type`을 무시한다.
-- 연결 직후 서버는 `hello`를 1회 보내고, 그 뒤 `status`, `frame`, `second`를 보낸다.
+- 연결 직후 서버는 `hello`를 보내고, 그 뒤 `status`, `frame`, `second`를 보낸다. Calibration이 진행 중이면 `calibration`도 보낸다.
+- 지금 앉은 사용자, 그 사용자의 설정, 사용 중인 Baseline이 바뀌면 서버는 `hello`를 다시 보낸다. 클라이언트는 마지막 `hello`를 현재 값으로 쓴다.
 
 ## 센서 채널과 위치
 
@@ -20,7 +21,7 @@
 
 ## 메시지
 
-### `hello` — 연결 직후 1회
+### `hello` — 연결 직후, 그리고 사용자·설정·Baseline이 바뀔 때
 
 ```json
 {
@@ -34,14 +35,19 @@
     "back": { "rows": 3, "cols": 2, "sensors": [ { "id": "B01", "channel": null, "row": 0, "col": 0 } ] }
   },
   "seated": { "totalMin": 0.6 },
-  "alert": { "thresholdMs": 30000 }
+  "alert": { "thresholdMs": 30000, "method": "dashboard" },
+  "user": { "id": 1, "name": "기본 사용자" },
+  "baseline": { "id": 3, "createdAt": "2026-11-08T03:12:45.000Z" }
 }
 ```
 
 - `source`: `"serial"` 또는 `"mock"`.
 - `layout.*.sensors[].channel`: `frame.raw`의 인덱스. 연결되지 않은 센서는 `null`.
 - `seated.totalMin`: 착석 판단에 쓰는 `second.total`의 최소값. 서버 설정값을 그대로 알려준다.
-- `alert.thresholdMs`: 기준 자세 이탈 알림 기준. 상세설계서 4.4.3의 30초.
+- `alert.thresholdMs`: 기준 자세 이탈 알림 기준. 지금 앉은 사용자의 `threshold_sec`(기본 30초, 상세설계서 4.4.3).
+- `alert.method`: 그 사용자의 알림 방식. `"dashboard"` 또는 `"vibration"`. 진동은 펌웨어 명령이 정해지기 전까지 실제로 보내지 않는다.
+- `user`: 지금 의자에 앉은 사용자(프로필). REST `PUT /api/active-user`로 바꾼다.
+- `baseline`: 그 사용자가 사용 중인 Baseline. 없으면 `null`이고, 이때 서버는 자세와 알림을 판단하지 않는다.
 
 ### `status` — 상태가 바뀔 때와 5초마다
 
@@ -99,8 +105,33 @@
 - `balance.leftRight`: 상세설계서 f1 `(S_L − S_R) / (S_L + S_R + ε)`. 왼쪽 2열이 `S_L`, 오른쪽 2열이 `S_R`. 양수면 왼쪽이 무겁다.
 - `balance.frontBack`: 상세설계서 f2 `(S_F − S_B) / (S_F + S_B + ε)`. 앞 2행이 `S_F`, 뒤 2행이 `S_B`. 양수면 앞쪽이 무겁다.
 - `back`: 등받이 6채널의 `{ "median": [6], "norm": [6] }`. 등받이가 연결되기 전까지 `null`.
-- `posture`: 자세 분류 결과. 모델이 생기기 전까지 `null`. 생기면 `{ "id": "P0", "label": "기준 자세", "deviationMs": 0 }`. `id`는 아래 자세 목록, `deviationMs`는 기준 자세(P0)를 벗어난 채 연속으로 유지된 시간(상세설계서 4.4.2). P0이거나 미착석이면 `0`.
-- `alert`: 알림 상태. 알림 판단이 생기기 전까지 `null`. 생기면 `{ "active": true, "sinceMs": 1762430001000, "postureId": "P1" }`. `active`는 이탈이 `hello.alert.thresholdMs` 이상 이어졌는지, `sinceMs`는 알림이 켜진 시각, `postureId`는 켜질 때의 자세. 꺼져 있으면 `{ "active": false, "sinceMs": null, "postureId": null }`.
+- `posture`: 확정된 자세. `{ "id": "P0", "label": "기준 자세", "deviationMs": 0 }`. `id`는 아래 자세 목록, `deviationMs`는 기준 자세(P0)를 벗어난 채 연속으로 유지된 시간(상세설계서 4.4.2, P1~P5 사이에서 바뀌어도 이어서 센다). P0이면 `0`. 다음 경우에는 `null`이다: 미착석, Baseline이 없음, Calibration 중, 최근 유효 판단이 5개 모이기 전(상세설계서 4.3.2).
+- `alert`: 알림 상태. `{ "active": true, "sinceMs": 1762430001000, "postureId": "P1" }`. `active`는 이탈이 `hello.alert.thresholdMs` 이상 이어졌는지, `sinceMs`는 알림이 켜진 시각, `postureId`는 켜질 때의 자세. 같은 이탈이 이어지는 동안 다시 켜지지 않는다. 꺼져 있으면 `{ "active": false, "sinceMs": null, "postureId": null }`. Baseline이 없거나 Calibration 중이면 `null`.
+- 지금 자세 판단은 학습 모델이 아니라 Baseline 대비 f1, f2 변화량 규칙이다(`posture/rules.py`). P5는 등받이가 필요해서 나오지 않는다. 모델이 생기면 같은 필드로 바꾼다.
+
+### `calibration` — Calibration이 진행 중일 때 1초마다, 끝날 때 1회
+
+```json
+{
+  "type": "calibration",
+  "t": 1762430001000,
+  "id": 1,
+  "userId": 1,
+  "state": "measuring",
+  "round": 2,
+  "rounds": 3,
+  "roundSeconds": 30,
+  "collected": 12,
+  "warning": null,
+  "baselineId": null
+}
+```
+
+- 절차는 상세설계서 3.3.1 표 4다. 기준자세로 30초 앉기, 일어났다 다시 앉기를 3회 한다.
+- `state`: `"waiting_seat"`(앉기를 기다림), `"measuring"`(재는 중), `"waiting_stand"`(다음 회차 전에 일어나기를 기다림), `"done"`, `"cancelled"`.
+- `collected`: 이번 회차에 모은 초. `roundSeconds`가 되면 회차가 끝난다.
+- `warning`: 다시 재야 하는 이유. 재는 중에 일어났거나, 좌우·앞뒤 균형의 표준편차가 0.08을 넘었거나, 센서 값이 들어오지 않을 때. 없으면 `null`.
+- `baselineId`: `done`이 되면 저장된 Baseline의 id. 이 Baseline이 바로 사용 중이 되고 `hello`가 다시 온다.
 
 ## 자세 목록
 

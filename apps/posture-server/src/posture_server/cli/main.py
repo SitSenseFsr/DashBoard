@@ -10,7 +10,9 @@ from posture_server import __version__
 from posture_server.sensors.layout import DEFAULT_LAYOUT_PATH, load_layout
 
 CHANNEL_COUNT = 16
-DEFAULT_DB_PATH = Path(__file__).resolve().parents[3] / "data" / "sitsense.db"
+APP_DIR = Path(__file__).resolve().parents[3]
+DEFAULT_DB_PATH = APP_DIR / "data" / "sitsense.db"
+DEFAULT_OPENAPI_PATH = APP_DIR / "contracts" / "openapi.json"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -53,7 +55,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_DB_PATH,
         help="SQLite file for sessions and per-second records (default: data/sitsense.db)",
     )
-    serve.add_argument("--no-db", action="store_true", help="run without storing anything")
+    serve.add_argument(
+        "--no-db", action="store_true", help="keep everything in memory; nothing is saved"
+    )
     serve.add_argument(
         "--away-timeout",
         type=float,
@@ -61,6 +65,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="seconds the seat may stay empty before the session ends (default: 30)",
     )
     serve.add_argument("--log-level", default="info", choices=["debug", "info", "warning"])
+
+    openapi = sub.add_parser("openapi", help="write the REST API's OpenAPI document")
+    openapi.add_argument(
+        "--out",
+        type=Path,
+        default=DEFAULT_OPENAPI_PATH,
+        help="output file (default: contracts/openapi.json); '-' prints to stdout",
+    )
     return parser
 
 
@@ -83,18 +95,32 @@ def serve(args: argparse.Namespace) -> None:
         from posture_server.adapters.serial.reader import SerialReader
 
         source = SerialReader(args.serial_port, CHANNEL_COUNT)
-    recorder = None
-    if not args.no_db:
-        from posture_server.adapters.db.recorder import Recorder
-        from posture_server.adapters.db.store import Store
-        from posture_server.sessions.tracker import SessionTracker
+    from posture_server.adapters.db.store import Store
 
-        recorder = Recorder(Store(args.db, layout), SessionTracker(args.away_timeout))
-        logging.getLogger(__name__).info("storing to %s", args.db)
-    app = create_app(source, layout, CHANNEL_COUNT, args.seated_total_min, recorder)
+    store = Store(":memory:" if args.no_db else args.db, layout)
+    logging.getLogger(__name__).info("storing to %s", "memory" if args.no_db else args.db)
+    app = create_app(
+        source, layout, CHANNEL_COUNT, args.seated_total_min, store, args.away_timeout
+    )
     uvicorn.run(
         app, host=args.host, port=args.port_http, log_level=args.log_level, access_log=False
     )
+
+
+def write_openapi(out: Path) -> None:
+    import json
+    import sys
+
+    from posture_server.adapters.http.app import create_app
+    from posture_server.adapters.mock.source import MockSource
+
+    layout = load_layout()
+    app = create_app(MockSource(layout.seat, CHANNEL_COUNT, seed=0), layout, CHANNEL_COUNT)
+    text = json.dumps(app.openapi(), ensure_ascii=False, indent=2) + "\n"
+    if str(out) == "-":
+        sys.stdout.write(text)
+    else:
+        out.write_text(text, encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -110,6 +136,8 @@ def main(argv: list[str] | None = None) -> None:
         if args.serial_port and args.source != "serial":
             parser.error("--serial-port only applies to --source serial")
         serve(args)
+    elif args.command == "openapi":
+        write_openapi(args.out)
 
 
 if __name__ == "__main__":
