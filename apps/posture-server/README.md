@@ -44,7 +44,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | `POST /api/calibrations`, `GET /api/calibrations/current`, `DELETE /api/calibrations/{id}` | 지금 앉은 사용자의 Calibration 시작, 상태, 취소. 진행 상황은 WS `calibration` 메시지로도 온다 |
 | `GET /api/users/{id}/baselines`, `GET /api/users/{id}/baselines/active`, `POST /api/baselines/{id}/activate` | Baseline 이력, 사용 중인 것, 이전 것 다시 쓰기 |
 | `GET /api/alerts?userId=&from=&to=` | 알림 이력 |
-| `POST /api/mock/stand`, `POST /api/mock/lean` | `--source mock`에서만. 합성 착석자를 일으키거나 한쪽으로 기울인다. 하드웨어 없이 Calibration과 알림을 시험할 때 쓴다 |
+| `POST /api/mock/stand`, `POST /api/mock/lean` | `--source mock`에서만. 합성 착석자를 일으키거나 한쪽으로 기울인다. 하드웨어 없이 Calibration과 알림을 시험할 때 쓴다. mock 소스에서 Calibration을 시작하면 그때부터 합성 착석자의 흔들림이 1/5로 줄어든다(기준 자세로 앉은 것처럼). 기울이기가 끝나면 이 자세로 돌아온다 |
 
 ## 폴더
 

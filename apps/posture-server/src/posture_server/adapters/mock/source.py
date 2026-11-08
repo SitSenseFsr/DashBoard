@@ -4,8 +4,9 @@ A sitter whose pressure centre wanders slowly around the middle of the seat (per
 tens of seconds), who stands up for 10-30 s every 2-4 minutes. While standing every channel
 sits on a low noise floor. Status is always ``connected`` on port ``"mock"``.
 
-``stand()`` and ``lean()`` let a developer drive the sitter (REST ``/api/mock/*``), e.g. to
-stand up between calibration rounds or to hold a lean long enough for an alert.
+``settle()``, ``stand()`` and ``lean()`` let a developer drive the sitter (REST
+``/api/mock/*``), e.g. to stand up between calibration rounds or to hold a lean long enough
+for an alert.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ class MockSource:
         self._sit_until = self._rng.uniform(*first_stand_after_s)
         self._stand_until = -RAMP_S  # start fully seated
         self._t = 0.0  # latest frame time, seconds after start
+        self._drift = 1.0  # scale of the slow wandering; settle() makes it small
         self._forced_stand: tuple[float, float] | None = None  # (from_t, until_t)
         self._lean: tuple[float, float, float, float] | None = None  # (x, y, from_t, until_t)
         self._stop = threading.Event()
@@ -64,6 +66,10 @@ class MockSource:
         """Stand up now for ``seconds`` (thread-safe enough: one tuple assignment)."""
         self._forced_stand = (self._t, self._t + seconds)
 
+    def settle(self, drift: float = 0.2) -> None:
+        """From now on the sitter wanders much less (as if sitting in the reference posture)."""
+        self._drift = drift
+
     def lean(self, x: float, y: float, seconds: float) -> None:
         """Move the pressure centre to (x, y) in -1..1 and hold it for ``seconds``."""
         self._lean = (x, y, self._t, self._t + seconds)
@@ -81,6 +87,7 @@ class MockSource:
         p = self._phase
         cx = _wave(t, 0.30, 47, p[0]) + _wave(t, 0.12, 13, p[1])  # left/right drift
         cy = _wave(t, 0.25, 61, p[2]) + _wave(t, 0.10, 17, p[3])  # front/back drift
+        cx, cy = cx * self._drift, cy * self._drift
         lean = self._lean
         if lean is not None and t < lean[3] + RAMP_S:
             k = min(1.0, (t - lean[2]) / RAMP_S, max(0.0, (lean[3] + RAMP_S - t) / RAMP_S))

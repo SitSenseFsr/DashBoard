@@ -243,9 +243,14 @@ def build_router(store: Store, monitor: SeatMonitor) -> APIRouter:
     # calibration (F3-2~F3-4) -----------------------------------------------------------
 
     @router.post("/calibrations", status_code=201, tags=["calibration"])
-    async def start_calibration() -> CalibrationOut:
-        """지금 앉은 사용자(active user)의 Calibration을 시작한다."""
-        return _calibration_out(monitor_call(monitor.start_calibration))
+    async def start_calibration(request: Request) -> CalibrationOut:
+        """지금 앉은 사용자(active user)의 Calibration을 시작한다.
+        mock 소스면 합성 착석자가 이때부터 거의 움직이지 않는다(기준 자세로 앉은 것처럼)."""
+        status = monitor_call(monitor.start_calibration)
+        source = request.app.state.hub.source
+        if getattr(source, "name", None) == "mock":
+            source.settle()
+        return _calibration_out(status)
 
     @router.get("/calibrations/current", tags=["calibration"])
     async def current_calibration() -> CalibrationOut:
