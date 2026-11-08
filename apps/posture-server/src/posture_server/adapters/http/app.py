@@ -1,4 +1,5 @@
-"""FastAPI app: ``GET /health`` and ``WS /ws/live`` (contracts/ws-live.md)."""
+"""FastAPI app: ``GET /health``, ``WS /ws/live`` (contracts/ws-live.md) and the REST API
+under ``/api`` (adapters/http/api.py)."""
 
 from __future__ import annotations
 
@@ -8,22 +9,43 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException
 
 from posture_server import __version__
+from posture_server.adapters.db.store import Store
+from posture_server.adapters.http.api import ApiError, build_router, error_response
 from posture_server.adapters.http.live import LiveConfig, LiveHub
 from posture_server.adapters.source import FrameSource
 from posture_server.sensors.layout import SensorLayout
+from posture_server.sessions.monitor import SeatMonitor
+from posture_server.sessions.tracker import DEFAULT_AWAY_TIMEOUT_S, SessionTracker
 
 CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
 def create_app(
-    source: FrameSource, layout: SensorLayout, channel_count: int = 16, total_min: float = 0.6
+    source: FrameSource,
+    layout: SensorLayout,
+    channel_count: int = 16,
+    total_min: float = 0.6,
+    store: Store | None = None,
+    away_timeout_s: float = DEFAULT_AWAY_TIMEOUT_S,
 ) -> FastAPI:
+    """``store`` is the SQLite database. None keeps everything in memory (nothing is saved
+    after the server stops)."""
     layout.validate_channels(channel_count)
-    hub = LiveHub(source, layout, LiveConfig(channel_count=channel_count, total_min=total_min))
+    if store is None:
+        store = Store(":memory:", layout)
+    monitor = SeatMonitor(store, layout.seat, SessionTracker(away_timeout_s))
+    hub = LiveHub(
+        source,
+        layout,
+        LiveConfig(channel_count=channel_count, total_min=total_min),
+        monitor=monitor,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -32,12 +54,32 @@ def create_app(
             yield
         finally:
             await hub.stop()
+            monitor.close()
+            store.close()
 
     app = FastAPI(title="posture-server", version=__version__, lifespan=lifespan)
     app.state.hub = hub
+    app.state.monitor = monitor
     app.add_middleware(
         CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"]
     )
+
+    # Every error body is {"code": ..., "message": ...} (contracts/features.md 공통 규칙).
+    @app.exception_handler(ApiError)
+    async def api_error(_: Request, e: ApiError):  # noqa: ANN202
+        return error_response(e.status, e.code, e.message)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_: Request, e: RequestValidationError):  # noqa: ANN202
+        first = e.errors()[0] if e.errors() else {}
+        where = ".".join(str(p) for p in first.get("loc", ()))
+        return error_response(400, "invalid_request", f"{where}: {first.get('msg', 'invalid')}")
+
+    @app.exception_handler(HTTPException)
+    async def http_error(_: Request, e: HTTPException):  # noqa: ANN202
+        return error_response(e.status_code, "http_error", str(e.detail))
+
+    app.include_router(build_router(store, monitor))
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -52,6 +94,10 @@ def create_app(
                 "lastFrameAgoMs": snap.last_frame_ago_ms,
             },
             "clients": len(hub.clients),
+            "db": {
+                "enabled": store.persistent,
+                "sessionId": monitor.session_id,
+            },
         }
 
     @app.websocket("/ws/live")
@@ -64,7 +110,7 @@ def create_app(
                 await websocket.send_text(await queue.get())
 
         async def receive() -> None:
-            # Clients send nothing yet; reading is how we notice a close.
+            # Clients send nothing; reading is how we notice a close.
             while True:
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":

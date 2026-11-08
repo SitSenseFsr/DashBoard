@@ -25,6 +25,8 @@ Next.js 웹 대시보드. 화면은 세 개다. 디자인 시안은 #29에 있�
 
 API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`에 둔다. 이 폴더의 파일은 손으로 고치지 않는다.
 
+화면마다 어떤 기능과 인터페이스를 쓰는지는 `posture-server`의 [contracts/features.md](../posture-server/contracts/features.md)에 있다.
+
 ## 폴더
 
 | 경로 | 내용 |
