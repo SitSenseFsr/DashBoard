@@ -26,6 +26,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | --- | --- | --- |
 | REST API(OpenAPI) | `dashboard` | 코드에서 생성. `uv run posture-server openapi`가 `contracts/openapi.json`을 쓴다 |
 | WebSocket 실시간 스트림 | `dashboard` | `contracts/` |
+| `collect` CLI. 자세 라벨을 붙여 특징 CSV와 manifest를 쓴다 | `posture-eval` | [contracts/training-data.md](contracts/training-data.md) |
 | `export-features` CLI. 원본 프레임과 54차원 특징을 내보낸다 | `posture-eval` | `contracts/` |
 | `replay` CLI. 저장된 세션을 다시 분석해 초 단위 판단과 알림을 내보낸다 | `posture-eval` | `contracts/` |
 | 모델 아티팩트 형식. 이 앱이 읽을 수 있는 형식을 정의한다 | `posture-eval`이 생성 | `contracts/` |
@@ -64,7 +65,8 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | `src/posture_server/adapters/mock/` | 하드웨어 없이 쓰는 합성 프레임 생성기(`serve --source mock`) |
 | `src/posture_server/adapters/db/` | SQLite 스키마, 마이그레이션, 조회 |
 | `src/posture_server/adapters/http/` | REST 라우터, WebSocket, 요청과 응답 스키마 |
-| `src/posture_server/cli/` | `serve`, `replay`, `export-features`, `simulate` |
+| `src/posture_server/collect/` | `collect` 명령의 수집 절차(`protocol.py`), 진행(`runner.py`), CSV와 manifest 쓰기(`output.py`) |
+| `src/posture_server/cli/` | `serve`, `collect`, `replay`, `export-features`, `simulate` |
 | `tests/` | 테스트 |
 
 도메인 폴더(`sensors/`부터 `sessions/`까지)는 FastAPI와 SQLite를 import하지 않는다. 외부 입력 검증은 `adapters/`에서만 한다.
