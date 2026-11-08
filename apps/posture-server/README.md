@@ -69,14 +69,41 @@ uv run ruff check .                        # 린트
 
 - 서버는 `http://127.0.0.1:8000`에서 `GET /health`와 `WS /ws/live`(`contracts/ws-live.md`)를 연다.
 - 포트를 직접 지정하려면 `--serial-port /dev/cu.usbserial-0001`(Windows는 `COM5`)을 붙인다. 다른 옵션은 `uv run posture-server serve --help`에 있다.
-- 지금 구현된 범위는 프레임 중계와 1초 집계까지다. `second.back`, `second.posture`, `second.alert`는 `null`이다.
+- 지금 구현된 범위는 프레임 중계, 1초 집계, 자동 세션과 1초 기록 저장까지다. `second.back`, `second.posture`, `second.alert`는 `null`이다.
+- 기본으로 `data/sitsense.db`에 저장한다. `--db <파일>`로 위치를 바꾸고, `--no-db`면 저장하지 않는다. `.db` 파일은 커밋하지 않는다(`.gitignore`).
+
+## DB
+
+`src/posture_server/adapters/db/schema.sql`이 원본이다. 상세설계서 5.1의 9개 테이블을 만든다. 표준 라이브러리 `sqlite3`만 쓰고, 스키마 버전은 `PRAGMA user_version`으로 관리한다.
+
+지금 채우는 테이블과 시점:
+
+| 테이블 | 언제 |
+| --- | --- |
+| `user` | 처음 실행할 때 `기본 사용자`(id 1) 하나를 만든다. 사용자 관리는 다음 단계다 |
+| `sensor_layout` | 실행할 때마다 `seeds/sensor_layout.json`을 그대로 옮긴다 |
+| `session` | 착석하면 시작, 자리를 `--away-timeout`초(기본 30) 넘게 비우면 종료. 종료 시각은 마지막으로 앉아 있던 초의 끝이다. 서버를 끄면 열린 세션을 닫고, 비정상 종료로 남은 세션은 다음 실행 때 마지막 기록 시각으로 닫는다 |
+| `sensor_frame`, `sensor_value`, `posture_record` | 세션이 열려 있는 동안 1초마다 한 묶음. 잠깐 일어난 초도 `is_seated = 0`으로 남긴다 |
+
+`baseline`, `posture_episode`, `alert_event`는 테이블만 있고 아직 채우지 않는다.
+
+설계서와 다르게 정한 것:
+
+- 시간은 UTC ISO 8601 문자열(`2026-11-08T03:12:45.000Z`)로 저장한다.
+- `sensor_frame.seq`는 ESP32 순번이 아니라 서버가 매기는 1초 순번이다. 20Hz 수신 누락은 새로 더한 `frame_count`(그 1초에 집계한 프레임 수)로 본다.
+- `sensor_value.raw_value`는 20Hz 원시값이 아니라 1초 중앙값이다. 연결된 좌판 센서 16개만 저장한다.
+- `posture_record`는 표(p26)대로 `frame_id`로 프레임에 1:1 연결한다. ERD 그림(p23)의 `session_id`, `recorded_at`은 쓰지 않는다.
+- `lr_ratio`, `fb_ratio`는 `second.balance`와 같은 f1, f2(-1~1)다. `seat_back_ratio`, `posture`, `confidence`는 아직 `NULL`이다.
+- `sensor_layout`에 `channel` 열을 더했다.
+- `session.mode`는 `normal`(일반 측정)과 `calibration`을 쓴다. 지금은 `normal`만 만든다.
 - 위 표의 `simulate`는 당분간 `serve --source mock`이 대신한다. 녹화 파일 재생은 아직 없다.
 
 ## 열린 결정
 
 - 자세 분류 체계. 요구사항 명세서는 자리 비움을 포함해 7가지, 상세설계서 4.1은 P0~P5 6가지를 쓴다.
 - `dashboard` 정적 빌드를 이 서버가 서빙할지 여부.
-- 학습 데이터 수집 세션을 나타내는 `Session.mode` 값.
+- 학습 데이터 수집 세션을 나타내는 `Session.mode` 값. 일반 측정은 `normal`, Calibration은 `calibration`으로 정했다.
+- 세션을 끝내는 자리 비움 시간(지금 30초)과, 착석 판단 흔들림(이슈 #12) 때문에 세션이 쪼개지지 않는지.
 - 사용자 구분 방식. 로그인, 지금 앉은 사람 고르기, 의자마다 한 명 중 무엇으로 할지 두 문서 모두 정하지 않았다.
 - 알림 기준. 명세서 기능 7-3은 같은 자세가 이어질 때, 상세설계서 4.4.2는 P1~P5 이탈을 합친 시간을 쓴다.
 - 좌우·앞뒤 값 표기. 명세서 기능 4는 0~1 비율, 상세설계서 3.4.1은 −1~1 차이(f1, f2)를 쓴다.

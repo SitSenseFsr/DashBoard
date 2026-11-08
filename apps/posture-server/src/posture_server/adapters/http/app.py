@@ -12,6 +12,7 @@ from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 
 from posture_server import __version__
+from posture_server.adapters.db.recorder import Recorder
 from posture_server.adapters.http.live import LiveConfig, LiveHub
 from posture_server.adapters.source import FrameSource
 from posture_server.sensors.layout import SensorLayout
@@ -20,10 +21,20 @@ CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
 
 def create_app(
-    source: FrameSource, layout: SensorLayout, channel_count: int = 16, total_min: float = 0.6
+    source: FrameSource,
+    layout: SensorLayout,
+    channel_count: int = 16,
+    total_min: float = 0.6,
+    recorder: Recorder | None = None,
 ) -> FastAPI:
+    """``recorder`` stores each second in SQLite; None runs without a database."""
     layout.validate_channels(channel_count)
-    hub = LiveHub(source, layout, LiveConfig(channel_count=channel_count, total_min=total_min))
+    hub = LiveHub(
+        source,
+        layout,
+        LiveConfig(channel_count=channel_count, total_min=total_min),
+        on_second=recorder.on_second if recorder is not None else None,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -32,6 +43,8 @@ def create_app(
             yield
         finally:
             await hub.stop()
+            if recorder is not None:
+                recorder.close()
 
     app = FastAPI(title="posture-server", version=__version__, lifespan=lifespan)
     app.state.hub = hub
@@ -52,6 +65,10 @@ def create_app(
                 "lastFrameAgoMs": snap.last_frame_ago_ms,
             },
             "clients": len(hub.clients),
+            "db": {
+                "enabled": recorder is not None,
+                "sessionId": recorder.session_id if recorder is not None else None,
+            },
         }
 
     @app.websocket("/ws/live")
