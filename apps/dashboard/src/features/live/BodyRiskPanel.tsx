@@ -1,9 +1,13 @@
 "use client";
 
-import { REGION_LABELS, RISK_KEYS, riskLevel, riskRGB, type RiskKey } from "./scene/bodyRisk";
+import { CAUTION, HIGH, REGION_LABELS, RISK_KEYS, riskLevel, riskRGB, type RiskKey } from "./scene/bodyRisk";
 import type { RiskSnapshot } from "./scene/SeatScene";
 
 export type RiskLevel = ReturnType<typeof riskLevel>;
+
+function rank(l: RiskLevel): number {
+  return l === "높음" ? 2 : l === "주의" ? 1 : 0;
+}
 
 /** 부위 부담 단계가 바뀐 기록 한 줄 */
 export interface RiskLogEntry {
@@ -17,6 +21,16 @@ export interface RiskLogEntry {
 }
 
 const LOG_MAX = 100;
+/** 단계를 내릴 때는 경계보다 이만큼 더 내려가야 한다(경계 근처에서 로그가 떨리지 않게) */
+const HYSTERESIS = 0.04;
+
+function levelWithHysteresis(v: number, prev: RiskLevel): RiskLevel {
+  const raw = riskLevel(v);
+  if (rank(raw) >= rank(prev)) return raw;
+  if (prev === "높음" && v > HIGH - HYSTERESIS) return "높음";
+  if (prev !== "낮음" && v > CAUTION - HYSTERESIS) return "주의";
+  return raw;
+}
 let nextLogId = 1;
 
 /**
@@ -32,8 +46,8 @@ export function diffRiskLevels(
 ): RiskLogEntry[] {
   const added: RiskLogEntry[] = [];
   for (const k of RISK_KEYS) {
-    const to = riskLevel(snapshot.risk[k]);
     const from = prev[k] ?? "낮음";
+    const to = levelWithHysteresis(snapshot.risk[k], from);
     if (to !== from) added.push({ id: nextLogId++, t: now, key: k, from, to, posture });
     prev[k] = to;
   }
@@ -45,7 +59,7 @@ export function prependRiskLog(log: readonly RiskLogEntry[], added: RiskLogEntry
 }
 
 const LEVEL_COLOR: Record<RiskLevel, string> = { 낮음: "text-muted", 주의: "text-warning", 높음: "text-danger" };
-const rank = (l: RiskLevel) => (l === "높음" ? 2 : l === "주의" ? 1 : 0);
+
 const clock = (t: number) => {
   const d = new Date(t);
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
@@ -61,7 +75,13 @@ export function BodyRiskPanel({ snapshot, log, onClear }: { snapshot: RiskSnapsh
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-[14px] font-semibold text-body">부위 부담 (추정)</h2>
         <span className="text-[12px] text-muted">
-          {anatomy === "loading" ? "골격 불러오는 중" : anatomy === "error" ? "골격 없이 피부 색만" : "주의 이상만 뼈 표시"}
+          {anatomy === "loading"
+            ? "골격 불러오는 중"
+            : anatomy === "error"
+              ? "골격 없이 피부 색만"
+              : RISK_KEYS.some((k) => risk[k] >= CAUTION)
+                ? "주의 이상만 뼈 표시"
+                : "지금은 주의 이상 부위가 없어 뼈가 보이지 않습니다"}
         </span>
       </div>
       <div className="flex flex-col gap-1.5">

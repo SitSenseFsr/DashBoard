@@ -59,6 +59,11 @@ export interface SeatSceneProps {
   riskTime?: "real" | "demo";
   /** 부위 부담 보기가 켜져 있는 동안 0.2초마다 부른다. 끄면 null */
   onRisk?: (snapshot: RiskSnapshot | null) => void;
+  /**
+   * 서버가 확정한 자세(5회 다수결). 있으면 부위 부담 표는 이 자세로 계산하고, 없으면 아바타 혼합 비율로 계산한다.
+   * 압력에서 나눈 혼합 비율은 기울어도 한 자세가 0.5 안팎이라 부담이 주의선을 거의 넘지 못한다.
+   */
+  riskPosture?: PostureId | null;
 }
 
 export interface RiskSnapshot {
@@ -79,6 +84,7 @@ interface SceneApi {
   setBodyMode: (mode: BodyMode) => void;
   setRisk: (on: boolean) => void;
   setRiskTime: (t: "real" | "demo") => void;
+  setRiskPosture: (id: PostureId | null) => void;
   setOnRisk: (fn: ((s: RiskSnapshot | null) => void) | undefined) => void;
   dispose: () => void;
 }
@@ -88,7 +94,7 @@ interface SceneApi {
  * 아바타는 자세 하나로 전환(pose)하거나, 압력에서 나눈 자세별 가중치로 섞어(blend) 연속으로 움직인다.
  * 드래그로 회전, 스크롤로 확대한다. 디자인 시안은 이슈 #29에 있다.
  */
-export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
+export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real", onRisk, riskPosture = null }: SeatSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<SceneApi | null>(null);
   const [loading, setLoading] = useState<"loading" | "ready" | "error">("loading");
@@ -119,6 +125,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   useEffect(() => apiRef.current?.setOnRisk(onRisk), [onRisk, loading]);
   useEffect(() => apiRef.current?.setRiskTime(riskTime), [riskTime, loading]);
   useEffect(() => apiRef.current?.setRisk(riskOn), [riskOn, loading]);
+  useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
 
 
   return (
@@ -406,7 +413,13 @@ function createScene(
   let seated = true;
   // 부위 부담 보기(#33)
   const riskState = createRiskState(performance.now());
+  const driveWeights = [1, 0, 0, 0, 0, 0];
   const riskWeights = [1, 0, 0, 0, 0, 0];
+  let riskPosture: PostureId | null = null;
+  /** 부담 표에 쓸 비율: 서버 확정 자세가 있으면 그 자세 하나, 없으면 아바타 혼합 비율 */
+  const syncRiskWeights = () => {
+    POSTURE_ORDER.forEach((id, i) => (riskWeights[i] = riskPosture ? (id === riskPosture ? 1 : 0) : driveWeights[i]));
+  };
   let riskOn = false;
   let minutesPerSecond = 1 / 60;
   let onRisk: ((s: RiskSnapshot | null) => void) | undefined;
@@ -645,14 +658,16 @@ function createScene(
         driveKind = "blend";
         tween = null;
         blendWeights = drive.weights;
-        POSTURE_ORDER.forEach((id, i) => (riskWeights[i] = drive.weights[id] ?? 0));
+        POSTURE_ORDER.forEach((id, i) => (driveWeights[i] = drive.weights[id] ?? 0));
+        syncRiskWeights();
         computeBlend();
         return;
       }
       // 모델을 불러오기 전에 바뀐 자세는 currentPosture로 기억했다가 불러온 뒤 바로 적용한다
       const wasBlend = driveKind === "blend";
       driveKind = "pose";
-      POSTURE_ORDER.forEach((id, i) => (riskWeights[i] = id === drive.id ? 1 : 0));
+      POSTURE_ORDER.forEach((id, i) => (driveWeights[i] = id === drive.id ? 1 : 0));
+      syncRiskWeights();
       if (drive.id === currentPosture && !wasBlend) return;
       currentPosture = drive.id;
       startTween(drive.id);
@@ -683,6 +698,10 @@ function createScene(
         if (anatomy) updateAnatomy(anatomy, riskState.risk, false);
         onRisk?.(null);
       }
+    },
+    setRiskPosture(id) {
+      riskPosture = id;
+      syncRiskWeights();
     },
     setRiskTime(t) {
       minutesPerSecond = t === "real" ? 1 / 60 : 1;
