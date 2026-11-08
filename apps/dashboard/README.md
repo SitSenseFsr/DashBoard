@@ -1,6 +1,12 @@
 # dashboard
 
-Next.js 웹 대시보드. 지금은 한 화면(`/`)만 있다. 왼쪽은 3D 착석 뷰(의자, 자세에 따라 움직이는 아바타, 좌판 압력 지도), 오른쪽은 현재 자세·알림·균형·압력 분포 패널, 아래는 최근 60분 자세 기록이다. 디자인 시안은 #29에 있다. 기록·Calibration·설정 화면은 아직 없다(#19).
+Next.js 웹 대시보드. 화면은 세 개다. 디자인 시안은 #29에 있다. 기록 화면은 아직 없다(#35).
+
+- `/` 실시간: 왼쪽 3D 착석 뷰(의자, 자세에 따라 움직이는 아바타, 좌판 압력 지도), 오른쪽 현재 자세·알림·균형·압력 분포 패널, 아래 최근 60분 자세 기록
+- `/calibration` 기준 자세: 지금 앉은 사람의 개인 Baseline 측정(30초 × 3회)과 결과·이력
+- `/settings` 설정: 프로필(사용자) 관리, 알림 시간·방식, 최근 알림
+
+모든 화면 위쪽 헤더에 화면 이동과 프로필 메뉴(지금 의자에 앉은 사람 고르기)가 있다. 서버가 알림을 켜면 어느 화면에서든 위쪽에 알림 배너가 뜬다.
 
 ## 책임 경계
 
@@ -25,9 +31,12 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/app/` | 라우트. `/` 실시간 하나 |
+| `src/app/` | 라우트. `/` 실시간, `/calibration` 기준 자세, `/settings` 설정 |
+| `src/features/shell/` | 공통 헤더(`AppHeader`), 프로필 메뉴(`ProfileMenu`), 알림 배너(`AlertToast`), 카드·버튼 |
+| `src/features/calibration/`, `src/features/settings/` | 기준 자세 화면, 설정 화면 |
 | `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), `SidePanels.tsx`는 오른쪽 패널, `TimelineCard.tsx`는 최근 60분 기록이다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
-| `src/api/generated/` | OpenAPI에서 생성한 클라이언트와 타입 |
+| `src/api/generated/` | OpenAPI에서 생성한 타입(`schema.ts`). 손으로 고치지 않는다 |
+| `src/api/rest/` | REST 클라이언트(`createApi`)와 조회 훅(`useApi`, `useQuery`). 주소는 WebSocket 주소에서 만든다 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
 | `src/components/` | 여러 화면이 함께 쓰는 UI. `ui/` 카드·배지·토글, `charts/` 스파크라인·면 차트·도넛·히트맵, `layout/` 본문 틀 |
 | `src/lib/` | 설정 저장(`settings.ts`), 자세 라벨·색·시간 형식(`posture.ts`), 세션 누적(`accumulate.ts`), 색 토큰 사본(`theme.ts`), 좌판 보간(`barnes.ts`) |
@@ -44,13 +53,14 @@ npm run build        # 프로덕션 빌드
 npm run start        # 빌드 결과 실행
 npm run lint         # ESLint
 npm run typecheck    # TypeScript 타입 검사(tsc --noEmit)
+npm run gen:api      # ../posture-server/contracts/openapi.json → src/api/generated/schema.ts
 ```
 
-OpenAPI 타입 생성 명령은 `posture-server`의 OpenAPI가 생기면 추가한다.
+`posture-server`의 REST API가 바뀌면 그쪽에서 `uv run posture-server openapi`로 명세를 다시 만들고, 여기서 `npm run gen:api`를 실행한다.
 
 ### 데이터 출처
 
-기본값은 브라우저 안 mock 생성기다. `posture-server` 없이 모든 화면을 확인할 수 있다. 실제 서버에 붙이려면 브라우저 localStorage의 `sitsense.dataSource`를 `ws`로 바꾼다. 주소는 `sitsense.wsUrl`(기본 `ws://127.0.0.1:8000/ws/live`)이다. 빌드 기본값은 환경 변수 `NEXT_PUBLIC_DATA_SOURCE`(`mock` 또는 `ws`)와 `NEXT_PUBLIC_WS_URL`로 바꾼다. 코드에서는 `src/lib/settings.ts`의 `useSettings()`로 읽고 바꾼다.
+기본값은 브라우저 안 mock 생성기다. `posture-server` 없이 실시간 화면을 확인할 수 있다. 프로필, 기준 자세, 설정, 알림은 서버가 저장하고 판단하므로 서버에 붙어야 쓸 수 있다. mock일 때 이 화면들은 "서버에 연결" 버튼을 보인다. 실제 서버에 붙이려면 브라우저 localStorage의 `sitsense.dataSource`를 `ws`로 바꾼다. 주소는 `sitsense.wsUrl`(기본 `ws://127.0.0.1:8000/ws/live`)이다. 빌드 기본값은 환경 변수 `NEXT_PUBLIC_DATA_SOURCE`(`mock` 또는 `ws`)와 `NEXT_PUBLIC_WS_URL`로 바꾼다. 코드에서는 `src/lib/settings.ts`의 `useSettings()`로 읽고 바꾼다.
 
 ## 디자인 토큰
 
@@ -67,6 +77,8 @@ OpenAPI 타입 생성 명령은 `posture-server`의 OpenAPI가 생기면 추가�
 - 패턴 유사도는 자세별 예시 압력값과의 거리(소프트맥스)다. 자세 분류 모델의 확률이 아니다. 예시값(`TEMPLATES`)은 디자인 시안에서 손으로 정한 값이라, 실측이나 개인 Baseline이 생기면 바꾼다.
 - 좌판에는 `lib/barnes.ts`의 Barnes 24×24 지도를 텍스처로 입히고, 압력 중심을 흰 점으로 표시한다.
 - 드래그로 회전한다. 확대는 Ctrl/⌘ + 스크롤이다. 그냥 스크롤하면 페이지가 내려간다.
+- 서버에 지금 앉은 사람의 Baseline이 있으면, 실시간 모드의 아바타는 `TEMPLATES.P0` 대신 그 사람의 Baseline 센서 평균을 기준으로 변화량을 나눈다.
+- 서버를 `--source mock`으로 띄우면 오른쪽에 "샘플 착석자 조작" 카드가 보인다. 합성 착석자를 45초 기울이거나 잠깐 일으켜 알림과 Calibration을 시험한다.
 - 최근 60분 기록은 서버 기록 API가 생기기 전까지 브라우저가 연결된 동안 받은 값으로 만든다(`timelineStore.ts`). 1초마다 자세, 알림, 압력 16개, 압력 중심, 균형을 남긴다.
 - 착석 리플레이: 기록 카드의 "착석 리플레이"로 이 60분을 30×, 60×, 120×로 다시 재생한다. 재생 중에는 아바타, 좌판 지도, 오른쪽 패널, 알림 카드가 그 시각의 값을 보인다. 띠를 누르거나 스크러버를 움직이면 그 시각으로 옮기고, "실시간으로"를 누르면 돌아온다. 날짜를 골라 하루·일주일을 재생하는 것은 서버 기록 API가 생긴 뒤에 한다.
 

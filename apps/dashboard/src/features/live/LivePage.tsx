@@ -6,8 +6,9 @@ import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/
 import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
+import { useApi, useQuery } from "@/api/rest";
+import { BaselineNotice, MockSitterPanel } from "./BaselinePanels";
 import { ConnectionNotice } from "./ConnectionNotice";
-import { LiveHeader } from "./LiveHeader";
 import { PostureControlPanel, type ControlMode, type Sliders } from "./PostureControlPanel";
 import { type AvatarDrive, SeatScene } from "./scene/SeatScene";
 import { AlertPanel, BalancePanel, PressureMapPanel } from "./SidePanels";
@@ -31,10 +32,29 @@ function toChannelOrder(grid: SensorGrid, values: readonly number[]): number[] {
   return out;
 }
 
+/** Baseline의 센서별 평균을 행 우선 16개 값으로 바꾼다(아바타 혼합의 기준값) */
+function baselineRowMajor(grid: SensorGrid, mean: Record<string, number>): number[] {
+  const out = new Array<number>(grid.rows * grid.cols).fill(0);
+  for (const s of grid.sensors) out[s.row * grid.cols + s.col] = mean[s.id] ?? 0;
+  return out;
+}
+
 /** `/` 실시간 화면(요구사항 명세서 기능 10). 왼쪽 3D 착석 뷰, 오른쪽 지표, 아래 자세 기록 */
 export function LivePage() {
   const { hello, lastSecond, session } = useLiveSeconds();
   const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  const { api } = useApi();
+  const userId = hello?.user?.id;
+  const baselineId = hello?.baseline?.id;
+  const baseline = useQuery(
+    api && userId !== undefined && baselineId !== undefined ? (a) => a.activeBaseline(userId) : null,
+    [userId, baselineId],
+  );
+  // 개인 Baseline이 있으면 아바타도 그 사람의 기준 자세 대비 변화량으로 섞는다
+  const blendBase = useMemo(
+    () => (baselineId !== undefined && baseline.data ? baselineRowMajor(grid, baseline.data.sensorMean) : undefined),
+    [baseline.data, baselineId, grid],
+  );
 
   const [mode, setMode] = useState<ControlMode>("live");
   const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0 });
@@ -166,8 +186,13 @@ export function LivePage() {
 
   const sim = useMemo(() => (view.seated ? similarity(view.values) : null), [view]);
   const drive = useMemo<AvatarDrive>(
-    () => (mode === "pick" ? { kind: "pose", id: pickId } : view.seated ? { kind: "blend", weights: decompose(view.values) } : { kind: "pose", id: "P0" }),
-    [mode, pickId, view],
+    () =>
+      mode === "pick"
+        ? { kind: "pose", id: pickId }
+        : view.seated
+          ? { kind: "blend", weights: decompose(view.values, mode === "live" && blendBase ? blendBase : undefined) }
+          : { kind: "pose", id: "P0" },
+    [mode, pickId, view, blendBase],
   );
 
   // 보여 줄 자세: 서버가 판단한 자세 → 없으면 가장 가까운 패턴(실시간·직접 조작) → 고른 자세
@@ -208,8 +233,8 @@ export function LivePage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <LiveHeader />
       <ConnectionNotice />
+      <BaselineNotice />
       <div className="flex flex-wrap items-start gap-5">
         <div className="min-w-0 flex-[999_1_640px] lg:sticky lg:top-4">
           <div className="h-[70vh] min-h-[480px] lg:h-[min(80vh,760px)]">
@@ -245,6 +270,7 @@ export function LivePage() {
             onDemo={setDemo}
           />
           <AlertPanel override={replayEntry ? { active: replayEntry.alert, postureId: replayEntry.alertPosture } : undefined} />
+          <MockSitterPanel />
           <BalancePanel balance={view.balance} />
           <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />
         </aside>

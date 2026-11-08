@@ -47,7 +47,11 @@ export interface HelloMessage {
   frameHz: number;
   layout: SensorLayout;
   seated: { totalMin: number };
-  alert: { thresholdMs: number };
+  alert: { thresholdMs: number; method?: "dashboard" | "vibration" };
+  /** 지금 의자에 앉은 사용자(프로필). 브라우저 mock과 예전 서버에는 없다 */
+  user?: { id: number; name: string } | null;
+  /** 그 사용자가 사용 중인 Baseline. null이면 서버가 자세와 알림을 판단하지 않는다 */
+  baseline?: { id: number; createdAt: string } | null;
 }
 
 export type SerialState = "searching" | "connected" | "disconnected";
@@ -120,13 +124,33 @@ export interface SecondMessage {
   alert: AlertState | null;
 }
 
-export type LiveMessage = HelloMessage | StatusMessage | FrameMessage | SecondMessage;
+export type CalibrationState = "waiting_seat" | "measuring" | "waiting_stand" | "done" | "cancelled";
+
+/** Calibration 진행 상황. 진행 중이면 1초마다, 끝날 때 1회 */
+export interface CalibrationMessage {
+  type: "calibration";
+  t: number;
+  id: number;
+  userId: number;
+  state: CalibrationState;
+  /** 1부터 */
+  round: number;
+  rounds: number;
+  roundSeconds: number;
+  /** 이번 회차에 모은 초 */
+  collected: number;
+  warning: string | null;
+  baselineId: number | null;
+}
+
+export type LiveMessage = HelloMessage | StatusMessage | FrameMessage | SecondMessage | CalibrationMessage;
 
 export const LIVE_MESSAGE_TYPES: ReadonlySet<LiveMessage["type"]> = new Set([
   "hello",
   "status",
   "frame",
   "second",
+  "calibration",
 ]);
 
 export function isPostureId(v: unknown): v is PostureId {
