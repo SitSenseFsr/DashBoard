@@ -1,12 +1,60 @@
 "use client";
 
-import { REGION_LABELS, RISK_KEYS, riskLevel, riskRGB } from "./scene/bodyRisk";
+import { REGION_LABELS, RISK_KEYS, riskLevel, riskRGB, type RiskKey } from "./scene/bodyRisk";
 import type { RiskSnapshot } from "./scene/SeatScene";
+
+export type RiskLevel = ReturnType<typeof riskLevel>;
+
+/** 부위 부담 단계가 바뀐 기록 한 줄 */
+export interface RiskLogEntry {
+  id: number;
+  t: number;
+  key: RiskKey;
+  from: RiskLevel;
+  to: RiskLevel;
+  /** 그때 화면에 보이던 자세 이름 */
+  posture: string;
+}
+
+const LOG_MAX = 100;
+let nextLogId = 1;
+
+/**
+ * 이전 단계와 비교해 단계가 바뀐 부위의 로그 줄을 만든다(최신이 앞).
+ * prev는 호출한 쪽이 부위별 마지막 단계를 들고 있는 객체이고, 이 함수가 갱신한다.
+ * React 상태 갱신 함수 안에서 부르지 않는다(개발 모드에서 두 번 불려 변화가 사라진다).
+ */
+export function diffRiskLevels(
+  prev: Partial<Record<RiskKey, RiskLevel>>,
+  snapshot: RiskSnapshot,
+  posture: string,
+  now: number,
+): RiskLogEntry[] {
+  const added: RiskLogEntry[] = [];
+  for (const k of RISK_KEYS) {
+    const to = riskLevel(snapshot.risk[k]);
+    const from = prev[k] ?? "낮음";
+    if (to !== from) added.push({ id: nextLogId++, t: now, key: k, from, to, posture });
+    prev[k] = to;
+  }
+  return added.reverse();
+}
+
+export function prependRiskLog(log: readonly RiskLogEntry[], added: RiskLogEntry[]): readonly RiskLogEntry[] {
+  return added.length ? [...added, ...log].slice(0, LOG_MAX) : log;
+}
+
+const LEVEL_COLOR: Record<RiskLevel, string> = { 낮음: "text-muted", 주의: "text-warning", 높음: "text-danger" };
+const rank = (l: RiskLevel) => (l === "높음" ? 2 : l === "주의" ? 1 : 0);
+const clock = (t: number) => {
+  const d = new Date(t);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+};
 
 const signedDeg = (x: number) => (x > 0.5 ? "+" : x < -0.5 ? "−" : "") + Math.abs(x).toFixed(0) + "°";
 
 /** 부위 부담 보기가 켜져 있을 때 오른쪽에 보이는 부위별 점수와 자세 각도(#33) */
-export function BodyRiskPanel({ snapshot }: { snapshot: RiskSnapshot }) {
+export function BodyRiskPanel({ snapshot, log, onClear }: { snapshot: RiskSnapshot; log: readonly RiskLogEntry[]; onClear: () => void }) {
   const { risk, angles, anatomy } = snapshot;
   return (
     <section className="flex flex-col gap-3.5 rounded-[18px] border border-[#6b4a22] bg-surface px-5 py-[18px]">
@@ -42,6 +90,38 @@ export function BodyRiskPanel({ snapshot }: { snapshot: RiskSnapshot }) {
         <Angle label="같은 자세" value={`${Math.floor(angles.minutes)}분`} />
         <Angle label="기준" value="REBA" />
       </dl>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-[13px] font-semibold text-body">부담 로그</h3>
+          {log.length ? (
+            <button type="button" onClick={onClear} className="text-[12px] text-muted hover:text-heading">
+              지우기
+            </button>
+          ) : null}
+        </div>
+        {log.length ? (
+          <ol aria-live="polite" className="flex max-h-[220px] flex-col gap-1 overflow-y-auto pr-1">
+            {log.map((e) => {
+              const up = rank(e.to) > rank(e.from);
+              return (
+                <li key={e.id} className="grid grid-cols-[62px_minmax(0,1fr)_auto] items-baseline gap-2 rounded-[8px] bg-page px-2.5 py-1.5 text-[12px]">
+                  <span className="font-mono text-muted">{clock(e.t)}</span>
+                  <span className="min-w-0 truncate text-heading">
+                    {REGION_LABELS[e.key]}
+                    <span className="text-muted"> · {e.posture}</span>
+                  </span>
+                  <span className={`font-medium ${LEVEL_COLOR[e.to]}`}>
+                    {e.to === "낮음" ? "해소" : `${e.from} → ${e.to}`}
+                    {up ? " ▲" : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="text-[12px] text-muted">부담 단계가 바뀌면 여기에 시각과 함께 남습니다.</p>
+        )}
+      </div>
       <p className="text-[11px] leading-5 text-muted">
         몸통·목은 REBA 각도 구간, 골반·좌골·고관절·어깨는 자세별 부담 표와 좌판 압력으로 추정합니다. 자세 습관 안내용이며 의료 진단이
         아닙니다. 임계값은 데모용이라 실측으로 다시 맞춥니다.

@@ -182,20 +182,6 @@ export function computeRisk(
   for (const k of RISK_KEYS) s.risk[k] += (clamp01(base[k] * dur) - s.risk[k]) * 0.15;
 }
 
-/** 라벨을 붙일 아바타 뼈 */
-export const LABEL_BONE: Record<RiskKey, string> = {
-  neck: "Neck",
-  thoracic: "Spine2",
-  lumbar: "Spine",
-  sacrum: "Hips",
-  ischL: "LeftUpLeg",
-  ischR: "RightUpLeg",
-  hipL: "LeftLeg",
-  hipR: "RightLeg",
-  shL: "LeftArm",
-  shR: "RightArm",
-};
-
 /* ---------- 피부 투영 창 ---------- */
 
 /** 아바타 뼈대 구간 주변 거리로 피부 정점마다 부위 소속도를 미리 계산한다. [부위, 구간들(시작, 끝, 끝까지 비율), σ(m)] */

@@ -8,7 +8,8 @@ import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
 import { useApi, useQuery } from "@/api/rest";
 import { BaselineNotice, MockSitterPanel } from "./BaselinePanels";
-import { BodyRiskPanel } from "./BodyRiskPanel";
+import { BodyRiskPanel, diffRiskLevels, prependRiskLog, type RiskLevel, type RiskLogEntry } from "./BodyRiskPanel";
+import type { RiskKey } from "./scene/bodyRisk";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { PostureControlPanel, type ControlMode, type Sliders } from "./PostureControlPanel";
 import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
@@ -65,7 +66,19 @@ export function LivePage() {
   const entries = useRecentTimeline(lastSecond);
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const [riskSnap, setRiskSnap] = useState<RiskSnapshot | null>(null);
-  const onRisk = useCallback((s: RiskSnapshot | null) => setRiskSnap(s), []);
+  const [riskLog, setRiskLog] = useState<readonly RiskLogEntry[]>([]);
+  const riskPrev = useRef<Partial<Record<RiskKey, RiskLevel>>>({});
+  const postureNameRef = useRef("");
+  // 부위 부담이 단계(낮음/주의/높음)를 넘나들 때만 로그에 남긴다. 아바타 옆 라벨 대신 쓴다
+  const onRisk = useCallback((s: RiskSnapshot | null) => {
+    setRiskSnap(s);
+    if (!s) {
+      riskPrev.current = {};
+      return;
+    }
+    const added = diffRiskLevels(riskPrev.current, s, postureNameRef.current, Date.now());
+    if (added.length) setRiskLog((log) => prependRiskLog(log, added));
+  }, []);
   const endRef = useRef(0);
   const startRef = useRef(0);
   useEffect(() => {
@@ -227,6 +240,10 @@ export function LivePage() {
       <>데모 · 예시 압력값</>
     );
 
+  const postureName = !view.seated ? "자리 비움" : shownId ? POSTURE_LABELS[shownId] : "분류 전";
+  useEffect(() => {
+    postureNameRef.current = postureName;
+  }, [postureName]);
   const status = {
     caption: replayEntry ? "리플레이" : mode === "live" ? (fromServer ? "추정 자세" : "가까운 패턴") : mode === "manual" ? "가상 센서" : "자세 선택",
     code: shownId ?? "—",
@@ -281,7 +298,7 @@ export function LivePage() {
             onDemo={setDemo}
           />
           <AlertPanel override={replayEntry ? { active: replayEntry.alert, postureId: replayEntry.alertPosture } : undefined} />
-          {riskSnap ? <BodyRiskPanel snapshot={riskSnap} /> : null}
+          {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
           <MockSitterPanel />
           <BalancePanel balance={view.balance} />
           <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />

@@ -5,21 +5,15 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { CenterOfPressure, PostureId } from "@/api/live/types";
 import type { PostureWeights } from "@/lib/postureBlend";
 import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
 import {
   attachAnatomy,
-  CAUTION,
   computeRisk,
   createRiskState,
-  LABEL_BONE,
   paintSkin,
-  REGION_LABELS,
-  RISK_KEYS,
-  riskLevel,
   setupRiskSkin,
   updateAnatomy,
   type Anatomy,
@@ -566,48 +560,6 @@ function createScene(
       });
   };
 
-  // 설명 라벨(주의 이상 부위 상위 3개). 뼈 왼쪽에 두어 투영된 뼈를 가리지 않는다
-  const labelRenderer = new CSS2DRenderer();
-  Object.assign(labelRenderer.domElement.style, { position: "absolute", inset: "0", pointerEvents: "none" });
-  host.appendChild(labelRenderer.domElement);
-  const labels = [0, 1, 2].map(() => {
-    const el = document.createElement("div");
-    Object.assign(el.style, {
-      padding: "4px 8px",
-      borderRadius: "7px",
-      fontSize: "12px",
-      fontWeight: "600",
-      whiteSpace: "nowrap",
-      boxShadow: "0 2px 10px rgba(0,0,0,0.35)",
-    });
-    const o = new CSS2DObject(el);
-    o.center.set(1.12, 0.5);
-    o.visible = false;
-    scene.add(o);
-    return o;
-  });
-  const updateLabels = (on: boolean) => {
-    const list = RISK_KEYS.filter((k) => riskState.risk[k] >= CAUTION)
-      .sort((a, b) => riskState.risk[b] - riskState.risk[a])
-      .slice(0, 3);
-    labels.forEach((o, i) => {
-      const k = list[i];
-      o.visible = on && !!k;
-      if (!k) return;
-      const b = bones[LABEL_BONE[k]];
-      if (!b) return;
-      b.getWorldPosition(o.position);
-      if (k === "ischL" || k === "ischR") o.position.y -= 0.1;
-      if (k === "hipL" || k === "hipR") {
-        bones[k === "hipL" ? "LeftUpLeg" : "RightUpLeg"].getWorldPosition(_a);
-        o.position.lerp(_a, 0.3);
-      }
-      const level = riskLevel(riskState.risk[k]);
-      o.element.textContent = `${REGION_LABELS[k]} 부담 ${level}`;
-      o.element.style.background = level === "높음" ? "#e5484d" : "#f2b263";
-      o.element.style.color = level === "높음" ? "#fff" : "#1b1408";
-    });
-  };
   const stepRisk = (now: number) => {
     if (!model) return;
     computeRisk(riskState, bones, riskWeights, shown, now, minutesPerSecond);
@@ -617,7 +569,6 @@ function createScene(
       paintSkin(skins, riskState.risk, on, anatomy !== null, SKIN_BASE);
       lastPaint = now;
     }
-    updateLabels(on);
     if (riskOn && onRisk && now - lastEmit > 200) {
       lastEmit = now;
       onRisk({ risk: { ...riskState.risk }, angles: { ...riskState.angles }, anatomy: anatomyState });
@@ -632,7 +583,6 @@ function createScene(
     const h = host.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    labelRenderer.setSize(w, h);
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     camera.aspect = w / h;
@@ -679,7 +629,6 @@ function createScene(
     stepRisk(now);
     controls.update();
     renderer.render(scene, camera);
-    labelRenderer.render(scene, camera);
   });
 
   return {
@@ -731,7 +680,6 @@ function createScene(
       applyBodyMode();
       paintSkin(skins, riskState.risk, on, anatomy !== null, SKIN_BASE);
       if (!on) {
-        updateLabels(false);
         if (anatomy) updateAnatomy(anatomy, riskState.risk, false);
         onRisk?.(null);
       }
@@ -759,7 +707,6 @@ function createScene(
       heatTex.dispose();
       renderer.dispose();
       renderer.domElement.remove();
-      labelRenderer.domElement.remove();
     },
   };
 }
