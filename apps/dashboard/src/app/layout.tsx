@@ -4,6 +4,8 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { LiveProvider } from "@/api/live";
 import { AppShell } from "@/components/layout";
+import { AlertToast } from "@/features/shell/AlertToast";
+import { AppHeader } from "@/features/shell/AppHeader";
 
 export const metadata: Metadata = {
   title: "SitSense 대시보드",
@@ -15,7 +17,11 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
     <html lang="ko">
       <body>
         <LiveProvider>
-          <AppShell>{children}</AppShell>
+          <AppShell>
+            <AppHeader />
+            <AlertToast />
+            {children}
+          </AppShell>
         </LiveProvider>
       </body>
     </html>

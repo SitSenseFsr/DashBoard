@@ -1,6 +1,7 @@
 import { addSecond, emptySessionStats, type SessionStats } from "@/lib/accumulate";
 import type { ConnectionState, DataSource, LiveSource } from "./source";
 import type {
+  CalibrationMessage,
   FrameMessage,
   HelloMessage,
   LiveMessage,
@@ -22,6 +23,8 @@ export interface LiveSecondsSnapshot {
   hello: HelloMessage | null;
   status: StatusMessage | null;
   lastSecond: SecondMessage | null;
+  /** 마지막 calibration 메시지. 이 연결에서 Calibration이 없었으면 null */
+  calibration: CalibrationMessage | null;
   /** 최근 600개, 오래된 것부터 */
   seconds: readonly SecondMessage[];
   /** 연결 이후 세션 통계(src/lib/accumulate.ts) */
@@ -42,6 +45,7 @@ export const INITIAL_SECONDS_SNAPSHOT: LiveSecondsSnapshot = {
   hello: null,
   status: null,
   lastSecond: null,
+  calibration: null,
   seconds: [],
   session: emptySessionStats(),
 };
@@ -134,6 +138,10 @@ export class LiveStore {
         this.work.lastSecond = message;
         this.work.session = addSecond(this.work.session, message);
         pushCapped(this.secondsBuf, message, SECONDS_CAPACITY);
+        this.dirtySeconds = true;
+        break;
+      case "calibration":
+        this.work.calibration = message;
         this.dirtySeconds = true;
         break;
       case "frame":

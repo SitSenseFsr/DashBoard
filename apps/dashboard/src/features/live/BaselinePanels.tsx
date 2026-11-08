@@ -1,0 +1,77 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useLiveSeconds } from "@/api/live";
+import { useApi } from "@/api/rest";
+
+/** 서버에 붙었는데 지금 앉은 사람의 Baseline이 없으면: 판단과 알림이 꺼져 있다는 안내 */
+export function BaselineNotice() {
+  const { source, connection, hello } = useLiveSeconds();
+  if (source !== "ws" || connection !== "open" || !hello?.user || hello.baseline) return null;
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#2f4a6b] bg-primary-soft px-5 py-4">
+      <div>
+        <p className="text-[15px] font-semibold text-heading">{hello.user.name}님의 기준 자세가 아직 없습니다</p>
+        <p className="mt-0.5 text-[13px] text-body">
+          기준 자세를 재기 전에는 자세 판단과 알림이 꺼져 있습니다. 2분 정도 걸립니다.
+        </p>
+      </div>
+      <Link href="/calibration" className="flex h-10 items-center rounded-[10px] bg-primary px-4 text-[13px] font-medium text-white">
+        기준 자세 재기
+      </Link>
+    </section>
+  );
+}
+
+const LEANS = [
+  { label: "왼쪽", x: -0.65, y: 0 },
+  { label: "오른쪽", x: 0.65, y: 0 },
+  { label: "앞", x: 0, y: -0.6 },
+  { label: "뒤", x: 0, y: 0.6 },
+] as const;
+
+/**
+ * posture-server를 `--source mock`으로 띄웠을 때만 보인다. 하드웨어 없이 알림을 시험하려고
+ * 합성 착석자를 한쪽으로 45초 기울이거나 잠깐 일으킨다(REST /api/mock/*).
+ */
+export function MockSitterPanel() {
+  const { source, hello } = useLiveSeconds();
+  const { api } = useApi();
+  const [note, setNote] = useState<string | null>(null);
+  if (source !== "ws" || hello?.source !== "mock" || !api) return null;
+  const run = (label: string, fn: () => Promise<void>) => {
+    fn().then(
+      () => setNote(label),
+      (e: Error) => setNote(e.message),
+    );
+  };
+  return (
+    <section className="flex flex-col gap-3 rounded-[18px] border border-dashed border-card-border bg-surface px-5 py-[18px]">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-[14px] font-semibold text-body">샘플 착석자 조작</h2>
+        <span className="text-[12px] text-muted">서버 mock 소스 전용</span>
+      </div>
+      <div className="grid grid-cols-4 gap-1.5">
+        {LEANS.map((l) => (
+          <button
+            key={l.label}
+            type="button"
+            onClick={() => run(`${l.label}으로 45초 기울이는 중`, () => api.mockLean(l.x, l.y, 45))}
+            className="h-9 rounded-[9px] border border-card-border text-[13px] text-heading hover:bg-chip"
+          >
+            {l.label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => run("6초 동안 일어남", () => api.mockStand(6))}
+        className="h-9 rounded-[9px] border border-card-border text-[13px] text-body hover:text-heading"
+      >
+        잠깐 일어나기
+      </button>
+      <p className="text-[12px] text-muted">{note ?? "기울인 채 알림 시간(기본 30초)이 지나면 알림이 뜹니다."}</p>
+    </section>
+  );
+}
