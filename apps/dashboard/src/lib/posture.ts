@@ -13,6 +13,9 @@ export const POSTURE_COLORS: Record<PostureId, string> = {
   P5: "#9085E9",
 };
 
+/** 좁은 칸에 쓰는 짧은 자세 이름 */
+export const POSTURE_SHORT: Record<PostureId, string> = { P0: "기준", P1: "전방", P2: "후방", P3: "좌측", P4: "우측", P5: "구부정" };
+
 /** 미착석(자세가 아니라 seated=false) */
 export const AWAY_COLOR = "#3A3F45";
 export const AWAY_LABEL = "자리 비움";

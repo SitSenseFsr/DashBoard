@@ -1,8 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useLiveSeconds } from "@/api/live";
-import { POSTURE_LABELS, type Balance, type CenterOfPressure, type PostureId, type SensorGrid } from "@/api/live/types";
+import type { Balance, CenterOfPressure, SensorGrid } from "@/api/live/types";
 import { HeatLegend, SeatHeatmap } from "@/components/charts";
 
 function Panel({ title, aside, children, className }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
@@ -13,46 +12,6 @@ function Panel({ title, aside, children, className }: { title: ReactNode; aside?
         {aside ? <span className="font-mono text-[12px] text-muted">{aside}</span> : null}
       </div>
       {children}
-    </section>
-  );
-}
-
-/** 기준 자세 이탈 알림 상태. override가 있으면(리플레이) 그 값을 보인다 */
-export function AlertPanel({ override }: { override?: { active: boolean; postureId: PostureId | null } | null }) {
-  const { lastSecond, hello } = useLiveSeconds();
-  const alert = override !== undefined ? override : (lastSecond?.alert ?? null);
-  const thresholdSec = Math.round((hello?.alert.thresholdMs ?? 30000) / 1000);
-  const on = alert?.active ?? false;
-  const label = alert?.postureId ? POSTURE_LABELS[alert.postureId] : "이탈";
-  return (
-    <section
-      aria-live="polite"
-      className={`flex items-center gap-3.5 rounded-[18px] border px-5 py-[18px] ${
-        on ? "border-[#5a4426] bg-warning-soft" : "border-[#24402f] bg-success-soft"
-      }`}
-    >
-      {on ? (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-warning)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M12 3l9.5 17h-19z" />
-          <path d="M12 10v4" />
-          <path d="M12 17.5v.01" />
-        </svg>
-      ) : (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-success)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <circle cx="12" cy="12" r="9" />
-          <path d="M8 12.5l2.7 2.7L16 10" />
-        </svg>
-      )}
-      <div>
-        <div className="text-[15px] font-semibold text-heading">
-          {on ? "기준 자세 이탈 · 알림 발송됨" : alert ? "기준 자세 유지 중" : "알림 판단 대기"}
-        </div>
-        <div className="text-[13px] text-body">
-          {on
-            ? `${label} 자세가 ${thresholdSec}초 이상 이어져 알림을 보냈습니다`
-            : `이탈이 ${thresholdSec}초 이상 이어지면 알림을 보냅니다`}
-        </div>
-      </div>
     </section>
   );
 }

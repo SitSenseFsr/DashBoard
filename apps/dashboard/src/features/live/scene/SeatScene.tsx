@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bone, EyeOff, User } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -9,21 +10,41 @@ import type { CenterOfPressure, PostureId } from "@/api/live/types";
 import type { PostureWeights } from "@/lib/postureBlend";
 import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
+import {
+  attachAnatomy,
+  computeRisk,
+  createRiskState,
+  paintSkin,
+  setupRiskSkin,
+  updateAnatomy,
+  type Anatomy,
+  type Risk,
+  type RiskAngles,
+  type SkinWindow,
+} from "./bodyRisk";
+import { createArmIk, type ArmIk } from "./armIk";
+import { createHandContact, type HandContact } from "./handContact";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
+import { useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
+const SKELETON_URL = "/models/skeleton.glb";
+const POSTURE_ORDER = ["P0", "P1", "P2", "P3", "P4", "P5"] as const;
+/** face: 시점 아이콘(작은 정육면체)에서 칠할 면. 기본 시점에서 앉은 사람의 앞은 화면 오른쪽 면이다 */
 const VIEWS = [
-  { label: "기본", pos: [-2.15, 1.4, 2.5] },
-  { label: "정면", pos: [0, 1.2, 3.2] },
-  { label: "측면", pos: [-3.25, 1.05, 0.15] },
-  { label: "위", pos: [0.01, 3.7, 0.55] },
+  { label: "기본", face: "none", pos: [-2.15, 1.4, 2.5] },
+  { label: "정면", face: "front", pos: [0, 1.2, 3.2] },
+  { label: "측면", face: "side", pos: [-3.25, 1.05, 0.15] },
+  { label: "위", face: "top", pos: [0.01, 3.7, 0.55] },
 ] as const;
 const BODY_MODES = [
-  { value: "solid", label: "인체" },
-  { value: "ghost", label: "반투명" },
-  { value: "off", label: "숨김" },
+  { value: "solid", label: "인체", icon: <User className="size-4" fill="currentColor" aria-hidden /> },
+  { value: "ghost", label: "반투명", icon: <User className="size-4" strokeDasharray="2.5 2.5" aria-hidden /> },
+  { value: "off", label: "숨김", icon: <EyeOff className="size-4" aria-hidden /> },
 ] as const;
 type BodyMode = (typeof BODY_MODES)[number]["value"];
+/** 자동 모드: 2초 평균 fps가 이보다 낮은 구간이 두 번 이어지면 가벼운 모드로 바꾼다 */
+const AUTO_LIGHT_FPS = 40;
 
 /** 좌판 위 히트맵 크기(미터)와, 그 안에서 센서가 놓인 범위(0.15~0.85)의 반폭 */
 const HEAT_W = SEAT.w - 0.02;
@@ -39,8 +60,29 @@ export interface SeatSceneProps {
   /** 아바타를 움직이는 방법: 자세 하나로 전환하거나(pose), 자세별 가중치로 섞는다(blend) */
   drive: AvatarDrive;
   seated: boolean;
-  /** 왼쪽 위 상태 표시 */
+  /** 왼쪽 위 상태 표시(좁은 화면에서만 보인다) */
   status: { code: string; name: string; color: string; caption: string };
+  /** 부위 부담 지속 시간: 실시간은 실제 시간, 데모·리플레이는 1초 = 1분 */
+  riskTime?: "real" | "demo";
+  /** 부위 부담 보기가 켜져 있는 동안 0.2초마다 부른다. 끄면 null */
+  onRisk?: (snapshot: RiskSnapshot | null) => void;
+  /**
+   * 서버가 확정한 자세(5회 다수결). 있으면 부위 부담 표는 이 자세로 계산하고, 없으면 아바타 혼합 비율로 계산한다.
+   * 압력에서 나눈 혼합 비율은 기울어도 한 자세가 0.5 안팎이라 부담이 주의선을 거의 넘지 못한다.
+   * 부위 부담 보기가 켜져 있으면 아바타도 이 자세를 그대로 취한다. 몸통·목 각도가 덜 기운 혼합 자세에서 나오면
+   * 목·허리 뼈가 거의 나오지 않기 때문이다. 꺼져 있으면 아바타는 지금처럼 혼합 비율로 조금씩 움직인다.
+   */
+  riskPosture?: PostureId | null;
+}
+
+export interface RiskSnapshot {
+  /** 지속 시간 가중을 곱한 점수(막대·단계·로그) */
+  risk: Risk;
+  /** 시간 가중을 뺀 점수. 뼈는 이 값이 SHOW_FROM 이상일 때 보인다 */
+  show: Risk;
+  angles: RiskAngles;
+  /** 해부학 골격: 불러오는 중 / 준비됨 / 실패(피부 색만 표시) */
+  anatomy: "loading" | "ready" | "error";
 }
 
 export type AvatarDrive = { kind: "pose"; id: PostureId } | { kind: "blend"; weights: PostureWeights };
@@ -52,6 +94,12 @@ interface SceneApi {
   setSeated: (seated: boolean) => void;
   setView: (i: number) => void;
   setBodyMode: (mode: BodyMode) => void;
+  setRisk: (on: boolean) => void;
+  setRiskTime: (t: "real" | "demo") => void;
+  setRiskPosture: (id: PostureId | null) => void;
+  setQuality: (q: SceneQuality) => void;
+  setOnLight: (fn: (light: boolean, fps: number | null) => void) => void;
+  setOnRisk: (fn: ((s: RiskSnapshot | null) => void) | undefined) => void;
   dispose: () => void;
 }
 
@@ -60,12 +108,16 @@ interface SceneApi {
  * 아바타는 자세 하나로 전환(pose)하거나, 압력에서 나눈 자세별 가중치로 섞어(blend) 연속으로 움직인다.
  * 드래그로 회전, 스크롤로 확대한다. 디자인 시안은 이슈 #29에 있다.
  */
-export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps) {
+export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real", onRisk, riskPosture = null }: SeatSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<SceneApi | null>(null);
   const [loading, setLoading] = useState<"loading" | "ready" | "error">("loading");
   const [view, setView] = useState(0);
   const [bodyMode, setBodyMode] = useState<BodyMode>("solid");
+  const [riskOn, setRiskOn] = useState(false);
+  // 화질은 개발자 도구에서 고르고 브라우저에 저장한다
+  const [quality] = useSceneQuality();
+  const [lightInfo, setLightInfo] = useState<{ light: boolean; fps: number | null }>({ light: false, fps: null });
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
@@ -87,6 +139,12 @@ export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps
   useEffect(() => apiRef.current?.setSeated(seated), [seated, loading]);
   useEffect(() => apiRef.current?.setView(view), [view]);
   useEffect(() => apiRef.current?.setBodyMode(bodyMode), [bodyMode, loading]);
+  useEffect(() => apiRef.current?.setOnRisk(onRisk), [onRisk, loading]);
+  useEffect(() => apiRef.current?.setRiskTime(riskTime), [riskTime, loading]);
+  useEffect(() => apiRef.current?.setRisk(riskOn), [riskOn, loading]);
+  useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
+  useEffect(() => apiRef.current?.setOnLight((light, fps) => setLightInfo({ light, fps })), [loading]);
+  useEffect(() => apiRef.current?.setQuality(quality), [quality, loading]);
 
 
   return (
@@ -102,23 +160,59 @@ export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps
         </div>
       ) : null}
 
-      <div className="absolute right-4 top-4 flex flex-wrap justify-end gap-2">
-        <Seg label="시점" options={VIEWS.map((v, i) => ({ value: i, label: v.label }))} value={view} onChange={setView} />
-        <Seg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
+      {/* 위쪽 줄: 좁으면 자세 표시와 버튼이 겹치지 않고 줄을 바꾼다. 빈 곳은 드래그가 3D 뷰로 지나간다 */}
+      <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-wrap items-start justify-between gap-2">
+        {/* 넓은 화면에서는 오른쪽 "현재 자세" 카드가 바로 옆에 있어 숨긴다. 좁은 화면에서는 카드가 아래로 내려가므로 보인다 */}
+        <div
+          aria-live="polite"
+          className="pointer-events-auto flex items-center lg:hidden gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
+        >
+          <span className="size-2.5 rounded-full" style={{ background: status.color }} />
+          {status.caption} <b className="font-mono font-semibold text-heading">{status.code}</b>
+          <strong className="text-[15px] text-heading">{status.name}</strong>
+        </div>
+        {/* 시점과 인체 표시는 아이콘 묶음 하나로 두고(이름은 툴팁), 부위 부담 보기만 글자 버튼으로 둔다 */}
+        <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2">
+          <div className="flex items-center gap-1 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] p-1">
+            <IconSeg
+              label="시점"
+              options={VIEWS.map((v, i) => ({ value: i, label: v.label, icon: <ViewGlyph face={v.face} /> }))}
+              value={view}
+              onChange={setView}
+            />
+            <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border" />
+            <IconSeg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
+          </div>
+          <button
+            type="button"
+            aria-pressed={riskOn}
+            onClick={() => setRiskOn((v) => !v)}
+            className="flex h-[42px] items-center gap-1.5 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:border-[#6b4a22] aria-pressed:bg-[#2b2113] aria-pressed:text-warning"
+          >
+            <Bone className="size-4" aria-hidden />
+            부위 부담 보기
+          </button>
+        </div>
       </div>
 
-      <div
-        aria-live="polite"
-        className="absolute left-4 top-4 flex items-center gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
-      >
-        <span className="size-2.5 rounded-full" style={{ background: status.color }} />
-        {status.caption} <b className="font-mono font-semibold text-heading">{status.code}</b>
-        <strong className="text-[15px] text-heading">{status.name}</strong>
+      <div className="absolute bottom-4 left-4 hidden max-w-[50%] rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[12px] text-body sm:block">
+        {riskOn ? (
+          <>
+            자세 습관 안내용 추정치이며 의료 진단이 아닙니다 · 골격 모델: BodyParts3D, © DBCLS,{" "}
+            <a href="https://creativecommons.org/licenses/by-sa/2.1/jp/deed.en" target="_blank" rel="noopener noreferrer" className="underline">
+              CC BY-SA 2.1 JP
+            </a>{" "}
+            (면 수를 줄여 단순화함)
+          </>
+        ) : (
+          "드래그로 회전 · Ctrl/⌘ + 스크롤로 확대"
+        )}
       </div>
-
-      <div className="absolute bottom-4 left-4 hidden rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[12px] text-body sm:block">
-        드래그로 회전 · Ctrl/⌘ + 스크롤로 확대
-      </div>
+      {quality === "auto" && lightInfo.light ? (
+        <span className="absolute bottom-[68px] right-4 rounded-lg border border-card-border bg-[rgba(14,16,18,0.78)] px-2.5 py-1.5 text-[11px] text-warning">
+          느려서 가벼운 모드로 바꿨어요{lightInfo.fps !== null ? ` (${lightInfo.fps}fps)` : ""}
+        </span>
+      ) : null}
       <div className="absolute bottom-4 right-4 flex items-center gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 font-mono text-[12px] text-body">
         <span>압력 0.00</span>
         <span className="h-2 w-[140px] rounded-full" style={{ background: HEAT_GRADIENT_CSS }} aria-hidden />
@@ -128,35 +222,52 @@ export function SeatScene({ matrix, cop, drive, seated, status }: SeatSceneProps
   );
 }
 
-function Seg<T extends string | number>({
+/** 아이콘만 있는 선택 버튼 묶음. 이름은 aria-label과 툴팁(title)으로 준다 */
+function IconSeg<T extends string | number>({
   label,
   options,
   value,
   onChange,
 }: {
   label: string;
-  options: ReadonlyArray<{ value: T; label: string }>;
+  options: ReadonlyArray<{ value: T; label: string; icon: ReactNode }>;
   value: T;
   onChange: (v: T) => void;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex gap-1 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] p-1"
-    >
+    <div role="group" aria-label={label} className="flex gap-0.5">
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
+          aria-label={o.label}
+          title={`${label}: ${o.label}`}
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
-          className="h-9 rounded-[7px] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:bg-chip aria-pressed:text-heading"
+          className="grid size-8 place-items-center rounded-[7px] text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:bg-chip aria-pressed:text-heading"
         >
-          {o.label}
+          {o.icon}
         </button>
       ))}
     </div>
+  );
+}
+
+const CUBE_FACES = {
+  top: "8,1.5 14,5 8,8.5 2,5",
+  side: "2,5 8,8.5 8,14.5 2,11",
+  front: "8,8.5 14,5 14,11 8,14.5",
+} as const;
+
+/** 시점 아이콘: 작은 정육면체에서 바라보는 면을 칠한다. 기본 시점은 테두리만 그린다 */
+function ViewGlyph({ face }: { face: keyof typeof CUBE_FACES | "none" }) {
+  return (
+    <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden>
+      {face !== "none" ? <polygon points={CUBE_FACES[face]} fill="currentColor" stroke="none" /> : null}
+      <polygon points="8,1.5 14,5 14,11 8,14.5 2,11 2,5" />
+      <polyline points="2,5 8,8.5 14,5" />
+      <line x1="8" y1="8.5" x2="8" y2="14.5" />
+    </svg>
   );
 }
 
@@ -173,7 +284,8 @@ function createScene(
 ): SceneApi {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const fullRatio = Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(fullRatio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -355,6 +467,26 @@ function createScene(
   const baked = new Map<string, { q: Record<string, THREE.Quaternion>; pos: THREE.Vector3 }>();
   let bodyMode: BodyMode = "solid";
   let seated = true;
+  // 부위 부담 보기(#33)
+  const riskState = createRiskState(performance.now());
+  const driveWeights = [1, 0, 0, 0, 0, 0];
+  const riskWeights = [1, 0, 0, 0, 0, 0];
+  let riskPosture: PostureId | null = null;
+  /** 부담 표에 쓸 비율: 서버 확정 자세가 있으면 그 자세 하나, 없으면 아바타 혼합 비율 */
+  const oneHot = (id: PostureId) => Object.fromEntries(POSTURE_ORDER.map((p) => [p, p === id ? 1 : 0])) as PostureWeights;
+  const syncRiskWeights = () => {
+    POSTURE_ORDER.forEach((id, i) => (riskWeights[i] = riskPosture ? (id === riskPosture ? 1 : 0) : driveWeights[i]));
+  };
+  let riskOn = false;
+  let minutesPerSecond = 1 / 60;
+  let onRisk: ((s: RiskSnapshot | null) => void) | undefined;
+  let skins: SkinWindow[] = [];
+  let anatomy: Anatomy | null = null;
+  let anatomyState: RiskSnapshot["anatomy"] = "loading";
+  let anatomyRequested = false;
+  let lastPaint = 0;
+  let lastEmit = 0;
+  const SKIN_BASE = new THREE.Color(0xd3d8de);
   let currentPosture: string = "P0";
   // blend 모드: 자세별 가중치로 섞은 목표 자세를 매 프레임 조금씩 따라간다
   let driveKind: AvatarDrive["kind"] = "pose";
@@ -387,6 +519,8 @@ function createScene(
     b.quaternion.copy(_pq.invert().multiply(_q.multiply(_wq)));
     b.updateWorldMatrix(false, true);
   };
+  let contact: HandContact | null = null;
+  let arms: ArmIk | null = null;
   const applyPose = (p: Pose) => {
     if (!model || !hipsRest) return;
     for (const name in rest) bones[name].quaternion.copy(rest[name]);
@@ -397,10 +531,14 @@ function createScene(
     bones.Hips.getWorldPosition(_a);
     model.position.set(p.hips[0] - _a.x, p.hips[1] - _a.y, p.hips[2] - _a.z);
     model.updateMatrixWorld(true);
+    // 몸통과 다리가 자리를 잡은 뒤에 손을 허벅지에 올리고 팔 각도를 구한다
+    if (contact) arms?.solve(p.hands, contact.thighs);
   };
   const applyBodyMode = () => {
     const ghost = bodyMode === "ghost";
-    bodyMat.transparent = ghost;
+    // 부위 부담 보기: 정점별 투명도로 투영 창을 낸다
+    const xwin = riskOn && anatomy !== null;
+    bodyMat.transparent = ghost || xwin;
     bodyMat.opacity = ghost ? 0.26 : 1;
     bodyMat.needsUpdate = true;
     if (model) {
@@ -414,7 +552,7 @@ function createScene(
   const computeBlend = () => {
     const base = baked.get("P0");
     if (!blendWeights || !base) return;
-    const w = blendWeights;
+    const w = riskOn && riskPosture ? oneHot(riskPosture) : blendWeights;
     for (const name in rest) {
       const q = follow.q[name] ?? (follow.q[name] = new THREE.Quaternion());
       q.copy(base.q[name]);
@@ -439,6 +577,53 @@ function createScene(
   };
 
   let disposed = false;
+
+  // 화질: 가벼운 모드면 해상도 배율 1, 그림자 끔, 피부 칠하기 간격 늘림. 자동이면 느릴 때 스스로 켠다
+  let quality: SceneQuality = "auto";
+  let autoLight = false;
+  let light = false;
+  let onLight: ((light: boolean, fps: number | null) => void) | undefined;
+  const lightHooks: Array<(light: boolean) => void> = [];
+  let fpsFrames = 0;
+  let fpsSince = performance.now();
+  let slowWindows = 0;
+  let lastFps: number | null = null;
+  const applyQuality = () => {
+    const next = quality === "light" || (quality === "auto" && autoLight);
+    if (next !== light) {
+      light = next;
+      renderer.setPixelRatio(light ? 1 : fullRatio);
+      key.castShadow = !light;
+      resize();
+      lightHooks.forEach((h) => h(light));
+    }
+    onLight?.(light, lastFps);
+  };
+  let lastFrame = performance.now();
+  /** 프레임 사이가 1초 넘게 비면 화면이 가려졌거나 멈춘 것으로 보고 그 구간은 재지 않는다(아주 느린 기기도 1초에 한 장은 그린다) */
+  const STALL_MS = 1000;
+  const measureFps = (now: number) => {
+    const gap = now - lastFrame;
+    lastFrame = now;
+    if (gap > STALL_MS) {
+      fpsFrames = 0;
+      fpsSince = now;
+      slowWindows = 0;
+      return;
+    }
+    fpsFrames++;
+    const dt = now - fpsSince;
+    if (dt < 2000) return;
+    lastFps = Math.round((fpsFrames * 1000) / dt);
+    fpsFrames = 0;
+    fpsSince = now;
+    if (quality !== "auto" || autoLight || document.hidden) return;
+    slowWindows = lastFps < AUTO_LIGHT_FPS ? slowWindows + 1 : 0;
+    if (slowWindows >= 2) {
+      autoLight = true;
+      applyQuality();
+    }
+  };
   new GLTFLoader()
     .loadAsync(MODEL_URL)
     .then((gltf) => {
@@ -460,21 +645,62 @@ function createScene(
       });
       hipsRest = bones.Hips.position.clone();
       scene.add(model);
-      // 자세마다 뼈 회전값을 미리 계산해 둔다
+      // 팔 IK는 기준 자세(T 포즈)에서 팔과 손바닥 방향을 재므로 자세를 잡기 전에 만든다
+      arms = createArmIk(bones);
+      // 자세마다 뼈 회전값을 미리 계산해 둔다. 손이 다리나 좌판에 파묻힌 자세는 팔을 들어 꺼낸다
+      applyPose(POSES.P0);
+      contact = createHandContact(model, bones);
       for (const [id, p] of Object.entries(POSES)) {
         applyPose(p);
+        contact?.resolve();
         const q: Record<string, THREE.Quaternion> = {};
         for (const name in rest) q[name] = bones[name].quaternion.clone();
         baked.set(id, { q, pos: model.position.clone() });
       }
       applyPose(POSES[currentPosture as PostureId]);
+      contact?.resolve();
       if (driveKind === "blend") computeBlend();
+      skins = setupRiskSkin(model, bodyMat);
       applyBodyMode();
       onLoad("ready");
+      if (riskOn) loadAnatomy();
     })
     .catch(() => {
       if (!disposed) onLoad("error");
     });
+
+  /** 해부학 골격은 처음 켤 때 한 번만 불러온다(약 1.6 MB) */
+  const loadAnatomy = () => {
+    if (anatomyRequested || !model) return;
+    anatomyRequested = true;
+    anatomyState = "loading";
+    new GLTFLoader()
+      .loadAsync(SKELETON_URL)
+      .then((g) => {
+        if (disposed || !model) return;
+        anatomy = attachAnatomy(g.scene, model, bones, rest);
+        anatomyState = "ready";
+        applyBodyMode();
+      })
+      .catch(() => {
+        anatomyState = "error";
+      });
+  };
+
+  const stepRisk = (now: number) => {
+    if (!model) return;
+    computeRisk(riskState, bones, riskWeights, shown, now, minutesPerSecond);
+    const on = riskOn && seated && bodyMode !== "off";
+    if (anatomy) updateAnatomy(anatomy, riskState.show, on);
+    if (riskOn && now - lastPaint > (light ? 250 : 100)) {
+      paintSkin(skins, riskState.show, on, anatomy !== null, SKIN_BASE);
+      lastPaint = now;
+    }
+    if (riskOn && onRisk && now - lastEmit > 200) {
+      lastEmit = now;
+      onRisk({ risk: { ...riskState.risk }, show: { ...riskState.show }, angles: { ...riskState.angles }, anatomy: anatomyState });
+    }
+  };
 
   // 시점 전환
   let camTween: { from: THREE.Vector3; to: THREE.Vector3; t0: number; dur: number } | null = null;
@@ -502,15 +728,19 @@ function createScene(
   host.addEventListener("wheel", onWheel, { capture: true });
 
   renderer.setAnimationLoop((now: number) => {
+    measureFps(now);
     if (tween && model) {
       const k = ease(Math.min(1, (now - tween.t0) / tween.dur));
       for (const name in rest) bones[name].quaternion.slerpQuaternions(tween.from[name], tween.to.q[name], k);
       model.position.lerpVectors(tween.fromPos, tween.to.pos, k);
+      // 두 자세 사이를 지나는 동안에도 손이 다리를 뚫지 않게 한다
+      contact?.resolve();
       if (k >= 1) tween = null;
     } else if (driveKind === "blend" && follow.ready && model) {
       const f = reduceMotion ? 1 : 0.12;
       for (const name in rest) bones[name].quaternion.slerp(follow.q[name], f);
       model.position.lerp(follow.pos, f);
+      contact?.resolve();
     }
     if (camTween) {
       const k = ease(Math.min(1, (now - camTween.t0) / camTween.dur));
@@ -527,6 +757,7 @@ function createScene(
     }
     if (moved) drawHeat();
     copMarker.position.lerp(copTarget, reduceMotion ? 1 : 0.15);
+    stepRisk(now);
     controls.update();
     renderer.render(scene, camera);
   });
@@ -545,12 +776,16 @@ function createScene(
         driveKind = "blend";
         tween = null;
         blendWeights = drive.weights;
+        POSTURE_ORDER.forEach((id, i) => (driveWeights[i] = drive.weights[id] ?? 0));
+        syncRiskWeights();
         computeBlend();
         return;
       }
       // 모델을 불러오기 전에 바뀐 자세는 currentPosture로 기억했다가 불러온 뒤 바로 적용한다
       const wasBlend = driveKind === "blend";
       driveKind = "pose";
+      POSTURE_ORDER.forEach((id, i) => (driveWeights[i] = id === drive.id ? 1 : 0));
+      syncRiskWeights();
       if (drive.id === currentPosture && !wasBlend) return;
       currentPosture = drive.id;
       startTween(drive.id);
@@ -570,6 +805,39 @@ function createScene(
     setBodyMode(mode) {
       bodyMode = mode;
       applyBodyMode();
+    },
+    setRisk(on) {
+      if (on === riskOn) return;
+      riskOn = on;
+      if (on) loadAnatomy();
+      applyBodyMode();
+      if (driveKind === "blend") computeBlend();
+      paintSkin(skins, riskState.show, on, anatomy !== null, SKIN_BASE);
+      if (!on) {
+        if (anatomy) updateAnatomy(anatomy, riskState.show, false);
+        onRisk?.(null);
+      }
+    },
+    setRiskPosture(id) {
+      riskPosture = id;
+      syncRiskWeights();
+      if (driveKind === "blend") computeBlend();
+    },
+    setRiskTime(t) {
+      minutesPerSecond = t === "real" ? 1 / 60 : 1;
+    },
+    setQuality(q) {
+      quality = q;
+      if (q !== "auto") autoLight = false;
+      slowWindows = 0;
+      applyQuality();
+    },
+    setOnLight(fn) {
+      onLight = fn;
+      fn(light, lastFps);
+    },
+    setOnRisk(fn) {
+      onRisk = fn;
     },
     dispose() {
       disposed = true;

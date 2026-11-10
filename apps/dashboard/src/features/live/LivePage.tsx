@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
 import { useApi, useQuery } from "@/api/rest";
-import { BaselineNotice, MockSitterPanel } from "./BaselinePanels";
+import { BaselineNotice } from "./BaselinePanels";
+import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
-import { PostureControlPanel, type ControlMode, type Sliders } from "./PostureControlPanel";
-import { type AvatarDrive, SeatScene } from "./scene/SeatScene";
-import { AlertPanel, BalancePanel, PressureMapPanel } from "./SidePanels";
+import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
+import { PosturePanel } from "./PosturePanel";
+import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
+import { BalancePanel, PressureMapPanel } from "./SidePanels";
 import { type ReplayControls, type ReplayState, TimelineCard } from "./TimelineCard";
 import { entryAt, useRecentTimeline } from "./timelineStore";
 
@@ -63,6 +65,20 @@ export function LivePage() {
   const [demo, setDemo] = useState(false);
   const entries = useRecentTimeline(lastSecond);
   const [replay, setReplay] = useState<ReplayState | null>(null);
+  const [riskSnap, setRiskSnap] = useState<RiskSnapshot | null>(null);
+  const [riskLog, setRiskLog] = useState<readonly RiskLogEntry[]>([]);
+  const riskPrev = useRef(createRiskTracker());
+  const postureNameRef = useRef("");
+  // 부위 부담이 단계(낮음/주의/높음)를 넘나들거나 뼈가 사라질 때만 로그에 남긴다. 아바타 옆 라벨 대신 쓴다
+  const onRisk = useCallback((s: RiskSnapshot | null) => {
+    setRiskSnap(s);
+    if (!s) {
+      riskPrev.current = createRiskTracker();
+      return;
+    }
+    const added = diffRisk(riskPrev.current, s, postureNameRef.current, Date.now());
+    if (added.length) setRiskLog((log) => prependRiskLog(log, added));
+  }, []);
   const endRef = useRef(0);
   const startRef = useRef(0);
   useEffect(() => {
@@ -209,6 +225,7 @@ export function LivePage() {
       리플레이 <b className="font-mono font-medium text-heading">{new Date(replayEntry.t).toLocaleTimeString("ko-KR", { hour12: false })}</b>
       {" · "}
       {replay?.speed}배속
+      {replayEntry.alert ? " · 알림 중" : null}
     </>
   ) :
     mode === "live" ? (
@@ -224,6 +241,10 @@ export function LivePage() {
       <>데모 · 예시 압력값</>
     );
 
+  const postureName = !view.seated ? "자리 비움" : shownId ? POSTURE_LABELS[shownId] : "분류 전";
+  useEffect(() => {
+    postureNameRef.current = postureName;
+  }, [postureName]);
   const status = {
     caption: replayEntry ? "리플레이" : mode === "live" ? (fromServer ? "추정 자세" : "가까운 패턴") : mode === "manual" ? "가상 센서" : "자세 선택",
     code: shownId ?? "—",
@@ -235,14 +256,27 @@ export function LivePage() {
     <div className="flex flex-col gap-5">
       <ConnectionNotice />
       <BaselineNotice />
-      <div className="flex flex-wrap items-start gap-5">
-        <div className="min-w-0 flex-[999_1_640px] lg:sticky lg:top-4">
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:sticky lg:top-4 lg:flex-1">
           <div className="h-[70vh] min-h-[480px] lg:h-[min(80vh,760px)]">
-            <SeatScene matrix={view.matrix} cop={view.cop} drive={drive} seated={view.seated} status={status} />
+            <SeatScene
+              matrix={view.matrix}
+              cop={view.cop}
+              drive={drive}
+              seated={view.seated}
+              status={status}
+              riskTime={mode === "live" && !replayEntry ? "real" : "demo"}
+              riskPosture={mode === "live" && view.seated ? view.serverPosture : null}
+              onRisk={onRisk}
+            />
           </div>
         </div>
-        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
-          <PostureControlPanel
+        <aside className="flex min-w-0 flex-col gap-4 lg:w-[340px] lg:flex-none">
+          <PosturePanel mode={mode} shownId={shownId} title={title} meta={meta} similarity={sim} />
+          {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
+          <BalancePanel balance={view.balance} />
+          <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />
+          <DevToolsPanel
             mode={mode}
             onMode={(m) => {
               setReplay(null);
@@ -250,10 +284,6 @@ export function LivePage() {
               if (m === "manual") setAuto(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
               if (m !== "pick") setDemo(false);
             }}
-            shownId={shownId}
-            title={title}
-            meta={meta}
-            similarity={sim}
             sliders={sliders}
             onSliders={(s) => {
               setAuto(false);
@@ -269,10 +299,6 @@ export function LivePage() {
             demo={demo}
             onDemo={setDemo}
           />
-          <AlertPanel override={replayEntry ? { active: replayEntry.alert, postureId: replayEntry.alertPosture } : undefined} />
-          <MockSitterPanel />
-          <BalancePanel balance={view.balance} />
-          <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />
         </aside>
       </div>
       <TimelineCard entries={entries} replay={replay} controls={replayControls} />
