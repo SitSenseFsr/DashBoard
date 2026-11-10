@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bone, EyeOff, User } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -24,52 +25,26 @@ import {
 import { createArmIk, type ArmIk } from "./armIk";
 import { createHandContact, type HandContact } from "./handContact";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
+import { useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
 const SKELETON_URL = "/models/skeleton.glb";
 const POSTURE_ORDER = ["P0", "P1", "P2", "P3", "P4", "P5"] as const;
+/** face: 시점 아이콘(작은 정육면체)에서 칠할 면. 기본 시점에서 앉은 사람의 앞은 화면 오른쪽 면이다 */
 const VIEWS = [
-  { label: "기본", pos: [-2.15, 1.4, 2.5] },
-  { label: "정면", pos: [0, 1.2, 3.2] },
-  { label: "측면", pos: [-3.25, 1.05, 0.15] },
-  { label: "위", pos: [0.01, 3.7, 0.55] },
+  { label: "기본", face: "none", pos: [-2.15, 1.4, 2.5] },
+  { label: "정면", face: "front", pos: [0, 1.2, 3.2] },
+  { label: "측면", face: "side", pos: [-3.25, 1.05, 0.15] },
+  { label: "위", face: "top", pos: [0.01, 3.7, 0.55] },
 ] as const;
 const BODY_MODES = [
-  { value: "solid", label: "인체" },
-  { value: "ghost", label: "반투명" },
-  { value: "off", label: "숨김" },
+  { value: "solid", label: "인체", icon: <User className="size-4" fill="currentColor" aria-hidden /> },
+  { value: "ghost", label: "반투명", icon: <User className="size-4" strokeDasharray="2.5 2.5" aria-hidden /> },
+  { value: "off", label: "숨김", icon: <EyeOff className="size-4" aria-hidden /> },
 ] as const;
 type BodyMode = (typeof BODY_MODES)[number]["value"];
-const QUALITY_MODES = [
-  { value: "auto", label: "자동" },
-  { value: "high", label: "고화질" },
-  { value: "light", label: "가볍게" },
-] as const;
-export type SceneQuality = (typeof QUALITY_MODES)[number]["value"];
-const QUALITY_KEY = "sitsense.sceneQuality";
 /** 자동 모드: 2초 평균 fps가 이보다 낮은 구간이 두 번 이어지면 가벼운 모드로 바꾼다 */
 const AUTO_LIGHT_FPS = 40;
-
-const QUALITY_EVENT = "sitsense:scene-quality";
-function subscribeQuality(fn: () => void): () => void {
-  window.addEventListener(QUALITY_EVENT, fn);
-  window.addEventListener("storage", fn);
-  return () => {
-    window.removeEventListener(QUALITY_EVENT, fn);
-    window.removeEventListener("storage", fn);
-  };
-}
-
-/** 저장소를 못 쓰는 브라우저(개인 정보 보호 모드 등)에서는 이 값만 쓴다 */
-let memQuality: SceneQuality = "auto";
-function readQuality(): SceneQuality {
-  try {
-    const v = window.localStorage.getItem(QUALITY_KEY);
-    return v === "high" || v === "light" || v === "auto" ? v : memQuality;
-  } catch {
-    return memQuality;
-  }
-}
 
 /** 좌판 위 히트맵 크기(미터)와, 그 안에서 센서가 놓인 범위(0.15~0.85)의 반폭 */
 const HEAT_W = SEAT.w - 0.02;
@@ -85,7 +60,7 @@ export interface SeatSceneProps {
   /** 아바타를 움직이는 방법: 자세 하나로 전환하거나(pose), 자세별 가중치로 섞는다(blend) */
   drive: AvatarDrive;
   seated: boolean;
-  /** 왼쪽 위 상태 표시 */
+  /** 왼쪽 위 상태 표시(좁은 화면에서만 보인다) */
   status: { code: string; name: string; color: string; caption: string };
   /** 부위 부담 지속 시간: 실시간은 실제 시간, 데모·리플레이는 1초 = 1분 */
   riskTime?: "real" | "demo";
@@ -140,16 +115,9 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   const [view, setView] = useState(0);
   const [bodyMode, setBodyMode] = useState<BodyMode>("solid");
   const [riskOn, setRiskOn] = useState(false);
-  // 화질 설정은 브라우저에 저장한다(다른 탭과도 맞춘다)
-  const quality = useSyncExternalStore(subscribeQuality, readQuality, () => "auto" as SceneQuality);
+  // 화질은 개발자 도구에서 고르고 브라우저에 저장한다
+  const [quality] = useSceneQuality();
   const [lightInfo, setLightInfo] = useState<{ light: boolean; fps: number | null }>({ light: false, fps: null });
-  const changeQuality = (q: SceneQuality) => {
-    memQuality = q;
-    try {
-      window.localStorage.setItem(QUALITY_KEY, q);
-    } catch {}
-    window.dispatchEvent(new Event(QUALITY_EVENT));
-  };
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
@@ -192,26 +160,39 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
         </div>
       ) : null}
 
-      <div className="absolute right-4 top-4 flex flex-wrap justify-end gap-2">
-        <Seg label="시점" options={VIEWS.map((v, i) => ({ value: i, label: v.label }))} value={view} onChange={setView} />
-        <Seg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
-        <button
-          type="button"
-          aria-pressed={riskOn}
-          onClick={() => setRiskOn((v) => !v)}
-          className="h-[34px] rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.78)] px-3 text-[12px] font-medium text-body hover:text-heading aria-pressed:border-[#6b4a22] aria-pressed:bg-[#2b2113] aria-pressed:text-warning"
+      {/* 위쪽 줄: 좁으면 자세 표시와 버튼이 겹치지 않고 줄을 바꾼다. 빈 곳은 드래그가 3D 뷰로 지나간다 */}
+      <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-wrap items-start justify-between gap-2">
+        {/* 넓은 화면에서는 오른쪽 "현재 자세" 카드가 바로 옆에 있어 숨긴다. 좁은 화면에서는 카드가 아래로 내려가므로 보인다 */}
+        <div
+          aria-live="polite"
+          className="pointer-events-auto flex items-center lg:hidden gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
         >
-          부위 부담 보기
-        </button>
-      </div>
-
-      <div
-        aria-live="polite"
-        className="absolute left-4 top-4 flex items-center gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
-      >
-        <span className="size-2.5 rounded-full" style={{ background: status.color }} />
-        {status.caption} <b className="font-mono font-semibold text-heading">{status.code}</b>
-        <strong className="text-[15px] text-heading">{status.name}</strong>
+          <span className="size-2.5 rounded-full" style={{ background: status.color }} />
+          {status.caption} <b className="font-mono font-semibold text-heading">{status.code}</b>
+          <strong className="text-[15px] text-heading">{status.name}</strong>
+        </div>
+        {/* 시점과 인체 표시는 아이콘 묶음 하나로 두고(이름은 툴팁), 부위 부담 보기만 글자 버튼으로 둔다 */}
+        <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2">
+          <div className="flex items-center gap-1 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] p-1">
+            <IconSeg
+              label="시점"
+              options={VIEWS.map((v, i) => ({ value: i, label: v.label, icon: <ViewGlyph face={v.face} /> }))}
+              value={view}
+              onChange={setView}
+            />
+            <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border" />
+            <IconSeg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
+          </div>
+          <button
+            type="button"
+            aria-pressed={riskOn}
+            onClick={() => setRiskOn((v) => !v)}
+            className="flex h-[42px] items-center gap-1.5 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:border-[#6b4a22] aria-pressed:bg-[#2b2113] aria-pressed:text-warning"
+          >
+            <Bone className="size-4" aria-hidden />
+            부위 부담 보기
+          </button>
+        </div>
       </div>
 
       <div className="absolute bottom-4 left-4 hidden max-w-[50%] rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[12px] text-body sm:block">
@@ -227,14 +208,11 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
           "드래그로 회전 · Ctrl/⌘ + 스크롤로 확대"
         )}
       </div>
-      <div className="absolute bottom-[68px] right-4 flex items-center gap-2">
-        {quality === "auto" && lightInfo.light ? (
-          <span className="rounded-lg border border-card-border bg-[rgba(14,16,18,0.78)] px-2.5 py-1.5 text-[11px] text-warning">
-            느려서 가벼운 모드로 바꿨어요{lightInfo.fps !== null ? ` (${lightInfo.fps}fps)` : ""}
-          </span>
-        ) : null}
-        <Seg label="화질" options={QUALITY_MODES} value={quality} onChange={changeQuality} />
-      </div>
+      {quality === "auto" && lightInfo.light ? (
+        <span className="absolute bottom-[68px] right-4 rounded-lg border border-card-border bg-[rgba(14,16,18,0.78)] px-2.5 py-1.5 text-[11px] text-warning">
+          느려서 가벼운 모드로 바꿨어요{lightInfo.fps !== null ? ` (${lightInfo.fps}fps)` : ""}
+        </span>
+      ) : null}
       <div className="absolute bottom-4 right-4 flex items-center gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 font-mono text-[12px] text-body">
         <span>압력 0.00</span>
         <span className="h-2 w-[140px] rounded-full" style={{ background: HEAT_GRADIENT_CSS }} aria-hidden />
@@ -244,35 +222,52 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   );
 }
 
-function Seg<T extends string | number>({
+/** 아이콘만 있는 선택 버튼 묶음. 이름은 aria-label과 툴팁(title)으로 준다 */
+function IconSeg<T extends string | number>({
   label,
   options,
   value,
   onChange,
 }: {
   label: string;
-  options: ReadonlyArray<{ value: T; label: string }>;
+  options: ReadonlyArray<{ value: T; label: string; icon: ReactNode }>;
   value: T;
   onChange: (v: T) => void;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="flex gap-1 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] p-1"
-    >
+    <div role="group" aria-label={label} className="flex gap-0.5">
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
+          aria-label={o.label}
+          title={`${label}: ${o.label}`}
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
-          className="h-9 rounded-[7px] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:bg-chip aria-pressed:text-heading"
+          className="grid size-8 place-items-center rounded-[7px] text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:bg-chip aria-pressed:text-heading"
         >
-          {o.label}
+          {o.icon}
         </button>
       ))}
     </div>
+  );
+}
+
+const CUBE_FACES = {
+  top: "8,1.5 14,5 8,8.5 2,5",
+  side: "2,5 8,8.5 8,14.5 2,11",
+  front: "8,8.5 14,5 14,11 8,14.5",
+} as const;
+
+/** 시점 아이콘: 작은 정육면체에서 바라보는 면을 칠한다. 기본 시점은 테두리만 그린다 */
+function ViewGlyph({ face }: { face: keyof typeof CUBE_FACES | "none" }) {
+  return (
+    <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" aria-hidden>
+      {face !== "none" ? <polygon points={CUBE_FACES[face]} fill="currentColor" stroke="none" /> : null}
+      <polygon points="8,1.5 14,5 14,11 8,14.5 2,11 2,5" />
+      <polyline points="2,5 8,8.5 14,5" />
+      <line x1="8" y1="8.5" x2="8" y2="14.5" />
+    </svg>
   );
 }
 

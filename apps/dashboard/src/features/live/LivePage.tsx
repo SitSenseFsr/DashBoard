@@ -7,12 +7,13 @@ import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
 import { useApi, useQuery } from "@/api/rest";
-import { BaselineNotice, MockSitterPanel } from "./BaselinePanels";
+import { BaselineNotice } from "./BaselinePanels";
 import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
-import { PostureControlPanel, type ControlMode, type Sliders } from "./PostureControlPanel";
+import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
+import { PosturePanel } from "./PosturePanel";
 import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
-import { AlertPanel, BalancePanel, PressureMapPanel } from "./SidePanels";
+import { BalancePanel, PressureMapPanel } from "./SidePanels";
 import { type ReplayControls, type ReplayState, TimelineCard } from "./TimelineCard";
 import { entryAt, useRecentTimeline } from "./timelineStore";
 
@@ -224,6 +225,7 @@ export function LivePage() {
       리플레이 <b className="font-mono font-medium text-heading">{new Date(replayEntry.t).toLocaleTimeString("ko-KR", { hour12: false })}</b>
       {" · "}
       {replay?.speed}배속
+      {replayEntry.alert ? " · 알림 중" : null}
     </>
   ) :
     mode === "live" ? (
@@ -254,8 +256,8 @@ export function LivePage() {
     <div className="flex flex-col gap-5">
       <ConnectionNotice />
       <BaselineNotice />
-      <div className="flex flex-wrap items-start gap-5">
-        <div className="min-w-0 flex-[999_1_640px] lg:sticky lg:top-4">
+      <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:sticky lg:top-4 lg:flex-1">
           <div className="h-[70vh] min-h-[480px] lg:h-[min(80vh,760px)]">
             <SeatScene
               matrix={view.matrix}
@@ -269,8 +271,12 @@ export function LivePage() {
             />
           </div>
         </div>
-        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
-          <PostureControlPanel
+        <aside className="flex min-w-0 flex-col gap-4 lg:w-[340px] lg:flex-none">
+          <PosturePanel mode={mode} shownId={shownId} title={title} meta={meta} similarity={sim} />
+          {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
+          <BalancePanel balance={view.balance} />
+          <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />
+          <DevToolsPanel
             mode={mode}
             onMode={(m) => {
               setReplay(null);
@@ -278,10 +284,6 @@ export function LivePage() {
               if (m === "manual") setAuto(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
               if (m !== "pick") setDemo(false);
             }}
-            shownId={shownId}
-            title={title}
-            meta={meta}
-            similarity={sim}
             sliders={sliders}
             onSliders={(s) => {
               setAuto(false);
@@ -297,11 +299,6 @@ export function LivePage() {
             demo={demo}
             onDemo={setDemo}
           />
-          <AlertPanel override={replayEntry ? { active: replayEntry.alert, postureId: replayEntry.alertPosture } : undefined} />
-          {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
-          <MockSitterPanel />
-          <BalancePanel balance={view.balance} />
-          <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />
         </aside>
       </div>
       <TimelineCard entries={entries} replay={replay} controls={replayControls} />

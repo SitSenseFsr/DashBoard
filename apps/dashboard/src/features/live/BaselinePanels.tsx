@@ -32,10 +32,10 @@ const LEANS = [
 ] as const;
 
 /**
- * posture-server를 `--source mock`으로 띄웠을 때만 보인다. 하드웨어 없이 알림을 시험하려고
+ * posture-server를 `--source mock`으로 띄웠을 때만 보인다(개발자 도구 안). 하드웨어 없이 알림을 시험하려고
  * 합성 착석자를 한쪽으로 45초 기울이거나 잠깐 일으킨다(REST /api/mock/*).
  */
-export function MockSitterPanel() {
+export function MockSitterControls() {
   const { source, hello } = useLiveSeconds();
   const { api } = useApi();
   const [note, setNote] = useState<string | null>(null);
@@ -47,9 +47,9 @@ export function MockSitterPanel() {
     );
   };
   return (
-    <section className="flex flex-col gap-3 rounded-[18px] border border-dashed border-card-border bg-surface px-5 py-[18px]">
+    <div className="flex flex-col gap-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-[14px] font-semibold text-body">샘플 착석자 조작</h2>
+        <h3 className="text-[13px] font-semibold text-body">샘플 착석자 조작</h3>
         <span className="text-[12px] text-muted">서버 mock 소스 전용</span>
       </div>
       <div className="grid grid-cols-4 gap-1.5">
@@ -72,6 +72,6 @@ export function MockSitterPanel() {
         잠깐 일어나기
       </button>
       <p className="text-[12px] text-muted">{note ?? "기울인 채 알림 시간(기본 30초)이 지나면 알림이 뜹니다."}</p>
-    </section>
+    </div>
   );
 }
