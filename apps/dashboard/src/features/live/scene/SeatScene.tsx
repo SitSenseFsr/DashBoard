@@ -213,7 +213,8 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
             자세 습관 안내용 추정치이며 의료 진단이 아닙니다 · 골격 모델: BodyParts3D, © DBCLS,{" "}
             <a href="https://creativecommons.org/licenses/by-sa/2.1/jp/deed.en" target="_blank" rel="noopener noreferrer" className="underline">
               CC BY-SA 2.1 JP
-            </a>
+            </a>{" "}
+            (면 수를 줄여 단순화함)
           </>
         ) : (
           "드래그로 회전 · Ctrl/⌘ + 스크롤로 확대"
