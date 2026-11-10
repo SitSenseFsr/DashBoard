@@ -21,6 +21,7 @@ import {
   type RiskAngles,
   type SkinWindow,
 } from "./bodyRisk";
+import { createHandContact, type HandContact } from "./handContact";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
 
 const MODEL_URL = "/models/xbot.glb";
@@ -522,6 +523,7 @@ function createScene(
     b.quaternion.copy(_pq.invert().multiply(_q.multiply(_wq)));
     b.updateWorldMatrix(false, true);
   };
+  let contact: HandContact | null = null;
   const applyPose = (p: Pose) => {
     if (!model || !hipsRest) return;
     for (const name in rest) bones[name].quaternion.copy(rest[name]);
@@ -644,14 +646,18 @@ function createScene(
       });
       hipsRest = bones.Hips.position.clone();
       scene.add(model);
-      // 자세마다 뼈 회전값을 미리 계산해 둔다
+      // 자세마다 뼈 회전값을 미리 계산해 둔다. 손이 다리나 좌판에 파묻힌 자세는 팔을 들어 꺼낸다
+      applyPose(POSES.P0);
+      contact = createHandContact(model, bones);
       for (const [id, p] of Object.entries(POSES)) {
         applyPose(p);
+        contact?.resolve();
         const q: Record<string, THREE.Quaternion> = {};
         for (const name in rest) q[name] = bones[name].quaternion.clone();
         baked.set(id, { q, pos: model.position.clone() });
       }
       applyPose(POSES[currentPosture as PostureId]);
+      contact?.resolve();
       if (driveKind === "blend") computeBlend();
       skins = setupRiskSkin(model, bodyMat);
       applyBodyMode();
@@ -726,11 +732,14 @@ function createScene(
       const k = ease(Math.min(1, (now - tween.t0) / tween.dur));
       for (const name in rest) bones[name].quaternion.slerpQuaternions(tween.from[name], tween.to.q[name], k);
       model.position.lerpVectors(tween.fromPos, tween.to.pos, k);
+      // 두 자세 사이를 지나는 동안에도 손이 다리를 뚫지 않게 한다
+      contact?.resolve();
       if (k >= 1) tween = null;
     } else if (driveKind === "blend" && follow.ready && model) {
       const f = reduceMotion ? 1 : 0.12;
       for (const name in rest) bones[name].quaternion.slerp(follow.q[name], f);
       model.position.lerp(follow.pos, f);
+      contact?.resolve();
     }
     if (camTween) {
       const k = ease(Math.min(1, (now - camTween.t0) / camTween.dur));
