@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SEAT } from "./poses";
+import { SEAT, SIDES, type Side } from "./poses";
 
 /**
  * 손이 다리나 좌판을 뚫고 들어가지 않게 팔을 들어 올린다.
@@ -10,15 +10,13 @@ import { SEAT } from "./poses";
  * - 물리 엔진이 아니다. 자세를 미리 계산할 때와, 자세가 바뀌는 동안 매 프레임 부르는 가벼운 보정이다
  */
 
-type Side = "Left" | "Right";
-const SIDES: readonly Side[] = ["Left", "Right"];
 const FINGERS = ["Thumb", "Index", "Middle", "Ring", "Pinky"] as const;
 
 /** 표면에서 이만큼 떨어지면 닿은 것으로 본다(m) */
 const SKIN = 0.002;
 const MAX_ITER = 24;
 
-interface Capsule {
+export interface Capsule {
   a: THREE.Bone;
   b: THREE.Bone;
   /** a 쪽 굵기와 b 쪽 굵기(m) */
@@ -34,7 +32,12 @@ interface Probe {
   r: number;
 }
 
+/** 캡슐의 a에서 b 쪽으로 t(0~1)만큼 간 곳의 굵기(m) */
+export const radiusAt = (c: Capsule, t: number) => c.ra + (c.rb - c.ra) * Math.max(0, Math.min(1, (t - 0.25) / 0.5));
+
 export interface HandContact {
+  /** 양쪽 허벅지 캡슐. 손을 올릴 자리를 잡을 때 쓴다 */
+  thighs: Record<Side, Capsule>;
   /** 지금 뼈 자세에서 양손을 표면 밖으로 꺼낸다. 고친 팔이 있으면 true */
   resolve(): boolean;
   /** 지금 자세에서 가장 깊이 들어간 깊이(m). 0 이하면 닿지 않음 */
@@ -94,13 +97,15 @@ function measure(model: THREE.Object3D, a: THREE.Bone, b: THREE.Bone, fallback: 
 export function createHandContact(model: THREE.Object3D, bones: Record<string, THREE.Bone>): HandContact | null {
   model.updateMatrixWorld(true);
   const capsules: Capsule[] = [];
+  const thighs = {} as Record<Side, Capsule>;
   for (const s of SIDES) {
     const up = bones[`${s}UpLeg`];
     const leg = bones[`${s}Leg`];
     const foot = bones[`${s}Foot`];
     if (!up || !leg || !foot) return null;
     const [ra, rb] = measure(model, up, leg, 0.075);
-    capsules.push({ a: up, b: leg, ra, rb });
+    thighs[s] = { a: up, b: leg, ra, rb };
+    capsules.push(thighs[s]);
     const [sa, sb] = measure(model, leg, foot, 0.05);
     capsules.push({ a: leg, b: foot, ra: sa, rb: sb });
   }
@@ -143,7 +148,7 @@ export function createHandContact(model: THREE.Object3D, bones: Record<string, T
       const t = Math.max(0, Math.min(1, _c.copy(_p).sub(_a).dot(_b) / _b.lengthSq()));
       _c.copy(_a).addScaledVector(_b, t);
       const dist = _c.distanceTo(_p);
-      const rad = c.ra + (c.rb - c.ra) * Math.max(0, Math.min(1, (t - 0.25) / 0.5));
+      const rad = radiusAt(c, t);
       const d = rad + r - dist;
       if (d > worst) {
         worst = d;
@@ -226,6 +231,7 @@ export function createHandContact(model: THREE.Object3D, bones: Record<string, T
   };
 
   return {
+    thighs,
     resolve() {
       let changed = false;
       for (const s of SIDES) changed = resolveSide(s) || changed;

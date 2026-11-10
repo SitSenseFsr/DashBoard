@@ -2,20 +2,36 @@ import { Vector3 } from "three";
 import type { PostureId } from "@/api/live/types";
 
 /**
- * 아바타 자세. 디자인 시안(이슈 #29)의 값을 옮겼다.
+ * 아바타 자세. 몸통과 다리는 디자인 시안(이슈 #29)의 값을 옮겼다.
  * 각 자세는 골반 위치와 뼈마다 겨눌 월드 방향을 정한다. 정하지 않은 뼈는 기준 자세(P0)를 따른다.
+ * 팔은 방향을 적지 않는다. 손을 허벅지의 어디에 올릴지만 적고, 팔 각도는 armIk.ts가 손 위치에서 구한다.
  * 좌표: x 앉은 사람의 왼쪽(+), y 위(+), z 앞(+). 미터 단위.
  */
 
 /** 의자 치수(미터). top은 좌판 윗면 높이 */
 export const SEAT = { top: 0.47, w: 0.48, d: 0.46, t: 0.05 } as const;
 
+export type Side = "Left" | "Right";
+export const SIDES: readonly Side[] = ["Left", "Right"];
+
+/** 손(손목)을 올릴 허벅지 위의 자리 */
+export interface HandRest {
+  /** 허벅지를 따라 간 위치. 엉덩관절 0, 무릎 1 */
+  along: number;
+  /** 허벅지 둘레에서의 위치(도). 윗면 0, 바깥쪽 +, 안쪽 − */
+  around: number;
+}
+
 export interface Pose {
   hips: [number, number, number];
   dirs: Record<string, Vector3>;
+  hands: Record<Side, HandRest>;
 }
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z).normalize();
+
+/** 손 자리의 기본값: 허벅지 가운데쯤, 윗면에서 조금 안쪽 */
+const HAND: HandRest = { along: 0.44, around: -6 };
 
 const P0: Pose = {
   hips: [0, SEAT.top + 0.135, -0.075],
@@ -32,19 +48,19 @@ const P0: Pose = {
     RightLeg: v(-0.01, -1, 0.06),
     LeftFoot: v(0, -0.62, 0.78),
     RightFoot: v(0, -0.62, 0.78),
-    LeftArm: v(0.05, -1, 0.26),
-    RightArm: v(-0.05, -1, 0.26),
-    LeftForeArm: v(-0.16, -0.36, 1),
-    RightForeArm: v(0.16, -0.36, 1),
-    LeftHand: v(-0.12, -0.5, 1),
-    RightHand: v(0.12, -0.5, 1),
   },
+  hands: { Left: HAND, Right: HAND },
 };
 
-function pose(over: Record<string, Vector3>, hipsDelta: [number, number, number] = [0, 0, 0]): Pose {
+function pose(
+  over: Record<string, Vector3>,
+  hipsDelta: [number, number, number] = [0, 0, 0],
+  hands: Partial<Record<Side, HandRest>> = {},
+): Pose {
   return {
     hips: [P0.hips[0] + hipsDelta[0], P0.hips[1] + hipsDelta[1], P0.hips[2] + hipsDelta[2]],
     dirs: { ...P0.dirs, ...over },
+    hands: { ...P0.hands, ...hands },
   };
 }
 
@@ -59,7 +75,7 @@ function mirror(p: Pose): Pose {
         : name;
     dirs[m] = new Vector3(-d.x, d.y, d.z);
   }
-  return { hips: [-p.hips[0], p.hips[1], p.hips[2]], dirs };
+  return { hips: [-p.hips[0], p.hips[1], p.hips[2]], dirs, hands: { Left: p.hands.Right, Right: p.hands.Left } };
 }
 
 const P3 = pose(
@@ -70,9 +86,6 @@ const P3 = pose(
     Spine2: v(0.3, 1, 0),
     Neck: v(0.18, 1, 0.08),
     Head: v(0.08, 1, 0.05),
-    LeftArm: v(0.3, -1, 0.12),
-    LeftForeArm: v(0.08, -1, 0.3),
-    LeftHand: v(0.05, -1, 0.4),
   },
   [0.015, 0, 0],
 );
@@ -87,10 +100,6 @@ export const POSES: Record<PostureId, Pose> = {
       Spine2: v(0, 1, 0.55),
       Neck: v(0, 1, 0.55),
       Head: v(0, 1, 0.2),
-      LeftArm: v(0.05, -1, 0.55),
-      RightArm: v(-0.05, -1, 0.55),
-      LeftForeArm: v(-0.12, -0.5, 1),
-      RightForeArm: v(0.12, -0.5, 1),
     },
     [0, 0, 0.02],
   ),
@@ -102,10 +111,6 @@ export const POSES: Record<PostureId, Pose> = {
       Spine2: v(0, 1, -0.35),
       Neck: v(0, 1, -0.05),
       Head: v(0, 1, 0.12),
-      LeftArm: v(0.08, -1, 0.1),
-      RightArm: v(-0.08, -1, 0.1),
-      LeftForeArm: v(-0.12, -0.2, 1),
-      RightForeArm: v(0.12, -0.2, 1),
     },
     [0, 0, -0.01],
   ),
@@ -123,10 +128,6 @@ export const POSES: Record<PostureId, Pose> = {
       RightUpLeg: v(-0.03, -0.12, 1),
       LeftLeg: v(0.01, -1, 0.25),
       RightLeg: v(-0.01, -1, 0.25),
-      LeftArm: v(0.06, -1, 0.45),
-      RightArm: v(-0.06, -1, 0.45),
-      LeftForeArm: v(-0.15, -0.55, 1),
-      RightForeArm: v(0.15, -0.55, 1),
     },
     [0, -0.025, 0.07],
   ),
@@ -146,10 +147,4 @@ export const CHAIN: ReadonlyArray<readonly [string, string]> = [
   ["RightUpLeg", "RightLeg"],
   ["RightLeg", "RightFoot"],
   ["RightFoot", "RightToeBase"],
-  ["LeftArm", "LeftForeArm"],
-  ["LeftForeArm", "LeftHand"],
-  ["RightArm", "RightForeArm"],
-  ["RightForeArm", "RightHand"],
-  ["LeftHand", "LeftHandMiddle1"],
-  ["RightHand", "RightHandMiddle1"],
 ];

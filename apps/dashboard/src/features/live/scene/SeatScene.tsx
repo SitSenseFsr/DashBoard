@@ -21,6 +21,7 @@ import {
   type RiskAngles,
   type SkinWindow,
 } from "./bodyRisk";
+import { createArmIk, type ArmIk } from "./armIk";
 import { createHandContact, type HandContact } from "./handContact";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
 
@@ -524,6 +525,7 @@ function createScene(
     b.updateWorldMatrix(false, true);
   };
   let contact: HandContact | null = null;
+  let arms: ArmIk | null = null;
   const applyPose = (p: Pose) => {
     if (!model || !hipsRest) return;
     for (const name in rest) bones[name].quaternion.copy(rest[name]);
@@ -534,6 +536,8 @@ function createScene(
     bones.Hips.getWorldPosition(_a);
     model.position.set(p.hips[0] - _a.x, p.hips[1] - _a.y, p.hips[2] - _a.z);
     model.updateMatrixWorld(true);
+    // 몸통과 다리가 자리를 잡은 뒤에 손을 허벅지에 올리고 팔 각도를 구한다
+    if (contact) arms?.solve(p.hands, contact.thighs);
   };
   const applyBodyMode = () => {
     const ghost = bodyMode === "ghost";
@@ -646,6 +650,8 @@ function createScene(
       });
       hipsRest = bones.Hips.position.clone();
       scene.add(model);
+      // 팔 IK는 기준 자세(T 포즈)에서 팔과 손바닥 방향을 재므로 자세를 잡기 전에 만든다
+      arms = createArmIk(bones);
       // 자세마다 뼈 회전값을 미리 계산해 둔다. 손이 다리나 좌판에 파묻힌 자세는 팔을 들어 꺼낸다
       applyPose(POSES.P0);
       contact = createHandContact(model, bones);
