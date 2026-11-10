@@ -92,12 +92,17 @@ export interface SeatSceneProps {
   /**
    * 서버가 확정한 자세(5회 다수결). 있으면 부위 부담 표는 이 자세로 계산하고, 없으면 아바타 혼합 비율로 계산한다.
    * 압력에서 나눈 혼합 비율은 기울어도 한 자세가 0.5 안팎이라 부담이 주의선을 거의 넘지 못한다.
+   * 부위 부담 보기가 켜져 있으면 아바타도 이 자세를 그대로 취한다. 몸통·목 각도가 덜 기운 혼합 자세에서 나오면
+   * 목·허리 뼈가 거의 나오지 않기 때문이다. 꺼져 있으면 아바타는 지금처럼 혼합 비율로 조금씩 움직인다.
    */
   riskPosture?: PostureId | null;
 }
 
 export interface RiskSnapshot {
+  /** 지속 시간 가중을 곱한 점수(막대·단계·로그) */
   risk: Risk;
+  /** 시간 가중을 뺀 점수. 뼈는 이 값이 SHOW_FROM 이상일 때 보인다 */
+  show: Risk;
   angles: RiskAngles;
   /** 해부학 골격: 불러오는 중 / 준비됨 / 실패(피부 색만 표시) */
   anatomy: "loading" | "ready" | "error";
@@ -471,6 +476,7 @@ function createScene(
   const riskWeights = [1, 0, 0, 0, 0, 0];
   let riskPosture: PostureId | null = null;
   /** 부담 표에 쓸 비율: 서버 확정 자세가 있으면 그 자세 하나, 없으면 아바타 혼합 비율 */
+  const oneHot = (id: PostureId) => Object.fromEntries(POSTURE_ORDER.map((p) => [p, p === id ? 1 : 0])) as PostureWeights;
   const syncRiskWeights = () => {
     POSTURE_ORDER.forEach((id, i) => (riskWeights[i] = riskPosture ? (id === riskPosture ? 1 : 0) : driveWeights[i]));
   };
@@ -545,7 +551,7 @@ function createScene(
   const computeBlend = () => {
     const base = baked.get("P0");
     if (!blendWeights || !base) return;
-    const w = blendWeights;
+    const w = riskOn && riskPosture ? oneHot(riskPosture) : blendWeights;
     for (const name in rest) {
       const q = follow.q[name] ?? (follow.q[name] = new THREE.Quaternion());
       q.copy(base.q[name]);
@@ -592,7 +598,18 @@ function createScene(
     }
     onLight?.(light, lastFps);
   };
+  let lastFrame = performance.now();
+  /** 프레임 사이가 1초 넘게 비면 화면이 가려졌거나 멈춘 것으로 보고 그 구간은 재지 않는다(아주 느린 기기도 1초에 한 장은 그린다) */
+  const STALL_MS = 1000;
   const measureFps = (now: number) => {
+    const gap = now - lastFrame;
+    lastFrame = now;
+    if (gap > STALL_MS) {
+      fpsFrames = 0;
+      fpsSince = now;
+      slowWindows = 0;
+      return;
+    }
     fpsFrames++;
     const dt = now - fpsSince;
     if (dt < 2000) return;
@@ -645,7 +662,7 @@ function createScene(
       if (!disposed) onLoad("error");
     });
 
-  /** 해부학 골격은 처음 켤 때 한 번만 불러온다(약 5 MB) */
+  /** 해부학 골격은 처음 켤 때 한 번만 불러온다(약 1.6 MB) */
   const loadAnatomy = () => {
     if (anatomyRequested || !model) return;
     anatomyRequested = true;
@@ -667,14 +684,14 @@ function createScene(
     if (!model) return;
     computeRisk(riskState, bones, riskWeights, shown, now, minutesPerSecond);
     const on = riskOn && seated && bodyMode !== "off";
-    if (anatomy) updateAnatomy(anatomy, riskState.risk, on);
+    if (anatomy) updateAnatomy(anatomy, riskState.show, on);
     if (riskOn && now - lastPaint > (light ? 250 : 100)) {
-      paintSkin(skins, riskState.risk, on, anatomy !== null, SKIN_BASE);
+      paintSkin(skins, riskState.show, on, anatomy !== null, SKIN_BASE);
       lastPaint = now;
     }
     if (riskOn && onRisk && now - lastEmit > 200) {
       lastEmit = now;
-      onRisk({ risk: { ...riskState.risk }, angles: { ...riskState.angles }, anatomy: anatomyState });
+      onRisk({ risk: { ...riskState.risk }, show: { ...riskState.show }, angles: { ...riskState.angles }, anatomy: anatomyState });
     }
   };
 
@@ -784,15 +801,17 @@ function createScene(
       riskOn = on;
       if (on) loadAnatomy();
       applyBodyMode();
-      paintSkin(skins, riskState.risk, on, anatomy !== null, SKIN_BASE);
+      if (driveKind === "blend") computeBlend();
+      paintSkin(skins, riskState.show, on, anatomy !== null, SKIN_BASE);
       if (!on) {
-        if (anatomy) updateAnatomy(anatomy, riskState.risk, false);
+        if (anatomy) updateAnatomy(anatomy, riskState.show, false);
         onRisk?.(null);
       }
     },
     setRiskPosture(id) {
       riskPosture = id;
       syncRiskWeights();
+      if (driveKind === "blend") computeBlend();
     },
     setRiskTime(t) {
       minutesPerSecond = t === "real" ? 1 / 60 : 1;

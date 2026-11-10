@@ -8,8 +8,7 @@ import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
 import { useApi, useQuery } from "@/api/rest";
 import { BaselineNotice, MockSitterPanel } from "./BaselinePanels";
-import { BodyRiskPanel, diffRiskLevels, prependRiskLog, type RiskLevel, type RiskLogEntry } from "./BodyRiskPanel";
-import type { RiskKey } from "./scene/bodyRisk";
+import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { PostureControlPanel, type ControlMode, type Sliders } from "./PostureControlPanel";
 import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
@@ -67,16 +66,16 @@ export function LivePage() {
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const [riskSnap, setRiskSnap] = useState<RiskSnapshot | null>(null);
   const [riskLog, setRiskLog] = useState<readonly RiskLogEntry[]>([]);
-  const riskPrev = useRef<Partial<Record<RiskKey, RiskLevel>>>({});
+  const riskPrev = useRef(createRiskTracker());
   const postureNameRef = useRef("");
-  // 부위 부담이 단계(낮음/주의/높음)를 넘나들 때만 로그에 남긴다. 아바타 옆 라벨 대신 쓴다
+  // 부위 부담이 단계(낮음/주의/높음)를 넘나들거나 뼈가 사라질 때만 로그에 남긴다. 아바타 옆 라벨 대신 쓴다
   const onRisk = useCallback((s: RiskSnapshot | null) => {
     setRiskSnap(s);
     if (!s) {
-      riskPrev.current = {};
+      riskPrev.current = createRiskTracker();
       return;
     }
-    const added = diffRiskLevels(riskPrev.current, s, postureNameRef.current, Date.now());
+    const added = diffRisk(riskPrev.current, s, postureNameRef.current, Date.now());
     if (added.length) setRiskLog((log) => prependRiskLog(log, added));
   }, []);
   const endRef = useRef(0);

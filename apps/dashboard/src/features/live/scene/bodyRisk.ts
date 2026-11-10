@@ -9,7 +9,7 @@ import * as THREE from "three";
  * - 의료 진단이 아닌 자세 습관 안내용 추정치다. 임계값은 데모용이라 실측으로 다시 보정한다
  *
  * 골격 모델: BodyParts3D, © The Database Center for Life Science, CC BY-SA 2.1 JP
- * (OrganUI skeleton-3d가 단순화한 242개 메시). public/models/ATTRIBUTION.md 참고.
+ * (OrganUI skeleton-3d가 고른 242개 메시를 한 번 더 단순화, #52). public/models/ATTRIBUTION.md 참고.
  */
 
 export const RISK_KEYS = ["neck", "thoracic", "lumbar", "sacrum", "ischL", "ischR", "hipL", "hipR", "shL", "shR"] as const;
@@ -33,7 +33,7 @@ export const REGION_LABELS: Record<RiskKey, string> = {
 export const CAUTION = 0.4;
 export const HIGH = 0.65;
 /** 뼈가 나타나기 시작하는 값과 선명해지는 값 */
-const SHOW_FROM = 0.36;
+export const SHOW_FROM = 0.36;
 const FULL_AT = 0.46;
 
 export const riskLevel = (t: number) => (t >= HIGH ? "높음" : t >= CAUTION ? "주의" : "낮음");
@@ -87,7 +87,10 @@ export interface RiskAngles {
 }
 
 export interface RiskState {
+  /** 지속 시간 가중을 곱한 점수: 막대, 단계, 로그에 쓴다 */
   risk: Risk;
+  /** 지속 시간 가중을 빼고 자세·각도·압력만 본 점수: 뼈와 피부 투영 창에 쓴다(자세를 바꿀 때 뼈가 흐려지지 않게) */
+  show: Risk;
   angles: RiskAngles;
   dominant: number;
   domSince: number;
@@ -96,6 +99,7 @@ export interface RiskState {
 export function createRiskState(now: number): RiskState {
   return {
     risk: Object.fromEntries(RISK_KEYS.map((k) => [k, 0])) as Risk,
+    show: Object.fromEntries(RISK_KEYS.map((k) => [k, 0])) as Risk,
     angles: { flex: 0, side: 0, neck: 0, curve: 0, trunkScore: 1, neckScore: 1, minutes: 0 },
     dominant: 0,
     domSince: now,
@@ -179,7 +183,10 @@ export function computeRisk(
     shL: tab[5],
     shR: tab[6],
   };
-  for (const k of RISK_KEYS) s.risk[k] += (clamp01(base[k] * dur) - s.risk[k]) * 0.15;
+  for (const k of RISK_KEYS) {
+    s.risk[k] += (clamp01(base[k] * dur) - s.risk[k]) * 0.15;
+    s.show[k] += (clamp01(base[k]) - s.show[k]) * 0.15;
+  }
 }
 
 /* ---------- 피부 투영 창 ---------- */
