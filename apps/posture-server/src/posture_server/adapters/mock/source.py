@@ -1,7 +1,8 @@
 """Synthetic 16-channel seat frames at 20 Hz for development without hardware.
 
-A sitter whose pressure centre wanders slowly around the middle of the seat (periods of
-tens of seconds), who stands up for 10-30 s every 2-4 minutes. While standing every channel
+A sitter with two sit-bone pressure bumps, left and right of a pressure centre that wanders
+slowly around the middle of the seat (periods of tens of seconds), who stands up for 10-30 s
+every 2-4 minutes. While standing every channel
 sits on a low noise floor. Status is always ``connected`` on port ``"mock"``.
 
 ``settle()``, ``stand()`` and ``lean()`` let a developer drive the sitter (REST
@@ -23,7 +24,8 @@ from posture_server.sensors.layout import Grid
 FRAME_PERIOD_S = 0.05
 NOISE_FLOOR = 25
 PEAK = 3000
-SIGMA = 0.65  # in -1..1 grid units
+SIGMA = 0.4  # width of each sit-bone bump, in -1..1 grid units
+SIT_BONE_X = 0.35  # the two bumps sit this far left and right of the pressure centre
 RAMP_S = 1.5
 
 
@@ -95,7 +97,10 @@ class MockSource:
             cy = cy * 0.15 + (lean[1] - cy * 0.15) * k + cy * 0.85 * (1 - k)
         raw = [self._rng.randint(0, NOISE_FLOOR) for _ in range(self._channel_count)]
         for channel, (x, y) in self._coords.items():
-            pressure = PEAK * math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * SIGMA**2))
+            pressure = PEAK * sum(
+                math.exp(-((x - (cx + dx)) ** 2 + (y - cy) ** 2) / (2 * SIGMA**2))
+                for dx in (-SIT_BONE_X, SIT_BONE_X)
+            )
             value = raw[channel] + load * pressure * self._rng.uniform(0.95, 1.05)
             raw[channel] = max(0, min(ADC_MAX, int(value)))
         return tuple(raw)
