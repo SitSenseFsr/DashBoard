@@ -25,6 +25,18 @@ import {
 } from "./bodyRisk";
 import { createArmIk, type ArmIk } from "./armIk";
 import { createHandContact, type HandContact } from "./handContact";
+import {
+  FOLLOW_TAU,
+  FOLLOW_TAU_LAGGED,
+  LAGGED_BONES,
+  TWEEN_LAG_MS,
+  blendHands,
+  copyHands,
+  followFactor,
+  lerpHands,
+  placeArms,
+  type Hands,
+} from "./avatarMotion";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
 import { useBaselineGhost, useSceneQuality, type SceneQuality } from "./quality";
 
@@ -585,11 +597,20 @@ function createScene(
   // blend 모드: 자세별 가중치로 섞은 목표 자세를 매 프레임 조금씩 따라간다
   let driveKind: AvatarDrive["kind"] = "pose";
   let blendWeights: PostureWeights | null = null;
-  const follow = { q: {} as Record<string, THREE.Quaternion>, pos: new THREE.Vector3(), ready: false };
+  const follow = {
+    q: {} as Record<string, THREE.Quaternion>,
+    pos: new THREE.Vector3(),
+    hands: copyHands(POSES.P0.hands),
+    ready: false,
+  };
+  // 지금 손을 올린 허벅지 위 자리. 팔은 섞지 않고 매 프레임 이 자리에서 다시 구한다(#54 2단계)
+  const hands: Hands = copyHands(POSES.P0.hands);
   let tween: {
     from: Record<string, THREE.Quaternion>;
     fromPos: THREE.Vector3;
+    fromHands: Hands;
     to: { q: Record<string, THREE.Quaternion>; pos: THREE.Vector3 };
+    toHands: Hands;
     t0: number;
     dur: number;
   } | null = null;
@@ -627,6 +648,7 @@ function createScene(
     model.updateMatrixWorld(true);
     // 몸통과 다리가 자리를 잡은 뒤에 손을 허벅지에 올리고 팔 각도를 구한다
     if (contact) arms?.solve(p.hands, contact.thighs);
+    for (const s of ["Left", "Right"] as const) Object.assign(hands[s], p.hands[s]);
   };
   const applyGhost = () => {
     if (ghost) ghost.visible = ghostOn && seated;
@@ -663,6 +685,7 @@ function createScene(
     }
     follow.pos.set(0, 0, 0);
     for (const [id, b] of baked) follow.pos.addScaledVector(b.pos, w[id as PostureId] ?? 0);
+    blendHands(w, follow.hands);
     follow.ready = true;
   };
   const startTween = (id: string) => {
@@ -670,7 +693,15 @@ function createScene(
     if (!model || !to) return;
     const from: Record<string, THREE.Quaternion> = {};
     for (const name in rest) from[name] = bones[name].quaternion.clone();
-    tween = { from, fromPos: model.position.clone(), to, t0: performance.now(), dur: reduceMotion ? 1 : 900 };
+    tween = {
+      from,
+      fromPos: model.position.clone(),
+      fromHands: copyHands(hands),
+      to,
+      toHands: copyHands(POSES[id as PostureId].hands),
+      t0: performance.now(),
+      dur: reduceMotion ? 1 : 900,
+    };
   };
 
   let disposed = false;
@@ -849,20 +880,32 @@ function createScene(
   };
   host.addEventListener("wheel", onWheel, { capture: true });
 
+  let lastStep = performance.now();
   renderer.setAnimationLoop((now: number) => {
     measureFps(now);
+    // 탭이 가려졌다 돌아오면 dt가 커진다. 0.1초로 묶어 한 번에 튀지 않게 한다
+    const dt = Math.min(0.1, (now - lastStep) / 1000);
+    lastStep = now;
     if (tween && model) {
+      // 몸통이 먼저 움직이고 목·머리는 TWEEN_LAG_MS 늦게 따라간다. 팔은 손 자리에서 다시 구하므로 섞지 않는다
+      const lag = reduceMotion ? 0 : TWEEN_LAG_MS;
       const k = ease(Math.min(1, (now - tween.t0) / tween.dur));
-      for (const name in rest) bones[name].quaternion.slerpQuaternions(tween.from[name], tween.to.q[name], k);
+      const kl = ease(Math.max(0, Math.min(1, (now - tween.t0 - lag) / tween.dur)));
+      for (const name in rest) {
+        bones[name].quaternion.slerpQuaternions(tween.from[name], tween.to.q[name], LAGGED_BONES.has(name) ? kl : k);
+      }
       model.position.lerpVectors(tween.fromPos, tween.to.pos, k);
-      // 두 자세 사이를 지나는 동안에도 손이 다리를 뚫지 않게 한다
-      contact?.resolve();
-      if (k >= 1) tween = null;
+      lerpHands(tween.fromHands, tween.toHands, k, hands);
+      placeArms(model, arms, contact, hands);
+      if (kl >= 1) tween = null;
     } else if (driveKind === "blend" && follow.ready && model) {
-      const f = reduceMotion ? 1 : 0.12;
-      for (const name in rest) bones[name].quaternion.slerp(follow.q[name], f);
+      // 프레임 수가 아니라 시간으로 따라간다. 화면이 느려도 같은 시간에 같은 만큼 움직인다
+      const f = reduceMotion ? 1 : followFactor(dt, FOLLOW_TAU);
+      const fl = reduceMotion ? 1 : followFactor(dt, FOLLOW_TAU_LAGGED);
+      for (const name in rest) bones[name].quaternion.slerp(follow.q[name], LAGGED_BONES.has(name) ? fl : f);
       model.position.lerp(follow.pos, f);
-      contact?.resolve();
+      lerpHands(hands, follow.hands, f, hands);
+      placeArms(model, arms, contact, hands);
     }
     if (camTween) {
       const k = ease(Math.min(1, (now - camTween.t0) / camTween.dur));

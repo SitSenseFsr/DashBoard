@@ -34,7 +34,7 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | `src/app/` | 라우트. `/` 실시간, `/calibration` 기준 자세, `/settings` 설정 |
 | `src/features/shell/` | 공통 헤더(`AppHeader`), 프로필 메뉴(`ProfileMenu`), 알림 배너(`AlertToast`), 카드·버튼 |
 | `src/features/calibration/`, `src/features/settings/` | 기준 자세 화면, 설정 화면 |
-| `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), 손 자리에서 팔 각도를 구하는 `armIk.ts`, 손 뚫림 보정 `handContact.ts`, `PosturePanel.tsx`·`SidePanels.tsx`는 오른쪽 패널, `DevToolsPanel.tsx`는 시연·시험용 조작을 모은 접이식 카드, `TimelineCard.tsx`는 최근 60분 기록이다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
+| `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), 손 자리에서 팔 각도를 구하는 `armIk.ts`, 자세 전환 중 움직임 `avatarMotion.ts`, 손 뚫림 보정 `handContact.ts`, `PosturePanel.tsx`·`SidePanels.tsx`는 오른쪽 패널, `DevToolsPanel.tsx`는 시연·시험용 조작을 모은 접이식 카드, `TimelineCard.tsx`는 최근 60분 기록이다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
 | `src/api/generated/` | OpenAPI에서 생성한 타입(`schema.ts`). 손으로 고치지 않는다 |
 | `src/api/rest/` | REST 클라이언트(`createApi`)와 조회 훅(`useApi`, `useQuery`). 주소는 WebSocket 주소에서 만든다 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
@@ -71,8 +71,9 @@ npm run gen:api      # ../posture-server/contracts/openapi.json → src/api/gene
 - three.js(0.160)로 그린다. 의자와 조명은 코드로 만들고, 아바타는 `public/models/xbot.glb`를 불러온다.
 - 자세마다 척추, 목, 다리 뼈의 방향과 손을 올릴 허벅지 위의 자리를 `scene/poses.ts`에 정해 둔다. 미착석이면 아바타를 숨긴다.
 - 팔은 뼈 방향을 적지 않고 손 자리에서 거꾸로 구한다(`scene/armIk.ts`). 손목을 허벅지 표면 위에 두고, 어깨·손목 거리에서 팔꿈치 각도를 구한 뒤, 팔꿈치를 바깥·아래·뒤쪽으로 보낸다. 팔꿈치는 접히는 축으로만 굽고, 손바닥은 허벅지 표면을 향하며, 아래팔 비틀림은 아래팔과 손이 반씩 나눈다. 손가락은 마디를 조금 굽히고 손끝이 허벅지에 닿는 각도로 뿌리 마디를 맞춘다. 엄지는 손등 쪽으로 조금 든다.
-- 모든 자세에서 양손을 허벅지 위에 둔다. 디자인 시안(#29)의 팔 방향 값은 쓰지 않는다. 그 값으로는 손바닥이 허벅지를 향하지 않고 팔꿈치가 접히는 축에서 벗어났다. 자세가 바뀌는 동안에는 미리 계산한 자세 사이를 보간하므로 손이 허벅지 위를 정확히 따라가지는 않는다(아래 보정이 뚫림만 막는다).
+- 모든 자세에서 양손을 허벅지 위에 둔다. 디자인 시안(#29)의 팔 방향 값은 쓰지 않는다. 그 값으로는 손바닥이 허벅지를 향하지 않고 팔꿈치가 접히는 축에서 벗어났다. 자세가 바뀌는 동안에는 팔 각도를 섞지 않는다. 손 자리(허벅지 위 위치)를 섞고 매 프레임 그 자리에서 팔을 다시 구하므로 손이 허벅지 위에 붙어 따라간다(`scene/avatarMotion.ts`, #54 2단계).
 - 그 뒤에도 손이 허벅지나 좌판을 뚫고 들어가면 팔을 보정한다(`scene/handContact.ts`). 다리는 아바타 메시에서 굵기를 잰 캡슐, 좌판은 상자로 보고, 손목·손바닥·손가락 마디가 표면 밖으로 나올 때까지 팔꿈치(안 되면 어깨)를 돌린다. 자세를 미리 계산할 때와 자세가 바뀌는 동안 매 프레임 적용한다. 물리 엔진이 아니고, 손과 몸통·등받이·반대쪽 손 사이는 보지 않는다.
+- 자세가 바뀔 때 몸통이 먼저 움직이고 목·머리가 조금 늦게 따라간다(자세 선택은 0.12초 늦게 출발, 실시간은 따라가는 시간 0.13초 대 0.2초). 실시간 모드에서 목표 자세를 따라가는 속도는 프레임 수가 아니라 시간으로 정해, 화면이 느린 기기에서도 같은 시간에 같은 만큼 움직인다.
 - 아바타 입력은 세 가지다(오른쪽 맨 아래 "개발자 도구" 카드에서 고른다. 기본은 실시간).
   - 실시간: 센서 16개 값에서 기준 자세(P0) 예시값을 뺀 변화량을 자세별 변화 패턴의 음이 아닌 조합으로 나누고(`lib/postureBlend.ts`의 `decompose`), 그 비율만큼 자세들을 섞어 아바타가 연속으로 움직인다. 서버가 자세(`second.posture`)를 보내면 패널에는 그 판단을 보이고, 없으면 가장 가까운 패턴을 보인다.
   - 직접 조작: 좌우·앞뒤·등 말림 슬라이더로 가상 센서값 16개를 만들어 같은 경로로 그린다. 자동 움직임이 있다.
