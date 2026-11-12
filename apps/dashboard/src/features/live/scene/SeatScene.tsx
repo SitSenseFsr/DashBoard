@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bone, EyeOff, User } from "lucide-react";
+import { Bone, EyeOff, PersonStanding, User } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { CenterOfPressure, PostureId } from "@/api/live/types";
 import type { PostureWeights } from "@/lib/postureBlend";
-import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
+import { barnesGrid, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
 import {
   attachAnatomy,
@@ -25,7 +26,7 @@ import {
 import { createArmIk, type ArmIk } from "./armIk";
 import { createHandContact, type HandContact } from "./handContact";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
-import { useSceneQuality, type SceneQuality } from "./quality";
+import { useBaselineGhost, useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
 const SKELETON_URL = "/models/skeleton.glb";
@@ -52,6 +53,16 @@ const HEAT_D = SEAT.d - 0.02;
 const SENSOR_HALF_X = 0.35 * HEAT_W;
 const SENSOR_HALF_Z = 0.35 * HEAT_D;
 const HEAT_PX = 240;
+/** 쿠션 눌림: 센서마다 가우시안 종 모양으로 파이고, 가장 깊은 곳이 이 깊이(미터)에 가까워진다 */
+const DENT_MAX = 0.03;
+/** 가우시안 폭(센서 간격 대비). 0.55면 이웃 센서 사이가 부드럽게 이어지고, 두 좌골 자리는 따로 보인다 */
+const DENT_SIGMA = 0.55;
+/** 테두리에서 이 폭(미터) 안쪽으로는 둥글게 내려가 쿠션 몸통 위 가장자리에 붙는다 */
+const DENT_RIM = 0.022;
+/** 압력 지도 면의 격자 칸 수(한 변) */
+const DENT_SEG = 64;
+/** 압력 지도 캔버스에서 테두리(쿠션 색)로 남길 폭(픽셀). 둥글게 내려가는 폭과 같다 */
+const RIM_PX = Math.round((DENT_RIM * HEAT_PX) / HEAT_W);
 
 export interface SeatSceneProps {
   /** 좌판 4×4, matrix[row][col]. row 0 = 앞, col 0 = 앉은 사람의 왼쪽. 값 0~1 */
@@ -95,6 +106,7 @@ interface SceneApi {
   setView: (i: number) => void;
   setBodyMode: (mode: BodyMode) => void;
   setRisk: (on: boolean) => void;
+  setGhost: (on: boolean) => void;
   setRiskTime: (t: "real" | "demo") => void;
   setRiskPosture: (id: PostureId | null) => void;
   setQuality: (q: SceneQuality) => void;
@@ -117,6 +129,9 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   const [riskOn, setRiskOn] = useState(false);
   // 화질은 개발자 도구에서 고르고 브라우저에 저장한다
   const [quality] = useSceneQuality();
+  // 기준 자세 잔상: 켜고 끈 상태를 브라우저에 저장한다
+  const [ghostChoice, setGhostChoice] = useBaselineGhost();
+  const ghostOn = ghostChoice === "on";
   const [lightInfo, setLightInfo] = useState<{ light: boolean; fps: number | null }>({ light: false, fps: null });
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
@@ -142,6 +157,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   useEffect(() => apiRef.current?.setOnRisk(onRisk), [onRisk, loading]);
   useEffect(() => apiRef.current?.setRiskTime(riskTime), [riskTime, loading]);
   useEffect(() => apiRef.current?.setRisk(riskOn), [riskOn, loading]);
+  useEffect(() => apiRef.current?.setGhost(ghostOn), [ghostOn, loading]);
   useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
   useEffect(() => apiRef.current?.setOnLight((light, fps) => setLightInfo({ light, fps })), [loading]);
   useEffect(() => apiRef.current?.setQuality(quality), [quality, loading]);
@@ -185,6 +201,16 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
           </div>
           <button
             type="button"
+            aria-pressed={ghostOn}
+            onClick={() => setGhostChoice(ghostOn ? "off" : "on")}
+            title="바른 기준 자세(P0)를 파란 잔상으로 겹쳐 지금 자세와 비교합니다"
+            className="flex h-[42px] items-center gap-1.5 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:border-[#24507a] aria-pressed:bg-[#132233] aria-pressed:text-[#8cc8ff]"
+          >
+            <PersonStanding className="size-4" aria-hidden />
+            기준 자세 겹치기
+          </button>
+          <button
+            type="button"
             aria-pressed={riskOn}
             onClick={() => setRiskOn((v) => !v)}
             className="flex h-[42px] items-center gap-1.5 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-pressed:border-[#6b4a22] aria-pressed:bg-[#2b2113] aria-pressed:text-warning"
@@ -204,6 +230,8 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
             </a>{" "}
             (면 수를 줄여 단순화함)
           </>
+        ) : ghostOn ? (
+          "파란 잔상 = 기준 자세(P0). 몸이 잔상에서 벗어난 만큼 기울어진 것입니다 · 드래그로 회전"
         ) : (
           "드래그로 회전 · Ctrl/⌘ + 스크롤로 확대"
         )}
@@ -348,8 +376,12 @@ function createScene(
   scene.add(chair);
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b2f35, metalness: 0.65, roughness: 0.35 });
   const shellMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, metalness: 0.1, roughness: 0.6 });
-  const cushion = new THREE.Mesh(new RoundedBoxGeometry(SEAT.w, SEAT.t, SEAT.d, 4, 0.018), shellMat);
-  cushion.position.set(0, SEAT.top - SEAT.t / 2, 0);
+  // 쿠션 몸통은 눌림 깊이만큼 낮게 두고, 그 위를 압력 지도 면(아래)이 덮는다
+  const cushion = new THREE.Mesh(
+    new RoundedBoxGeometry(SEAT.w, SEAT.t - DENT_MAX, SEAT.d, 4, 0.018),
+    shellMat,
+  );
+  cushion.position.set(0, SEAT.top - DENT_MAX - (SEAT.t - DENT_MAX) / 2, 0);
   cushion.castShadow = cushion.receiveShadow = true;
   chair.add(cushion);
   const back = new THREE.Mesh(new RoundedBoxGeometry(SEAT.w - 0.02, 0.36, 0.03, 4, 0.012), shellMat);
@@ -385,15 +417,15 @@ function createScene(
   const heatCtx = heatCanvas.getContext("2d")!;
   const heatTex = new THREE.CanvasTexture(heatCanvas);
   heatTex.colorSpace = THREE.SRGBColorSpace;
+  const heatGeo = new THREE.PlaneGeometry(HEAT_W, HEAT_D, DENT_SEG, DENT_SEG);
   const heatPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(HEAT_W, HEAT_D),
+    heatGeo,
     new THREE.MeshStandardMaterial({
       map: heatTex,
       emissiveMap: heatTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.2,
       roughness: 0.7,
-      transparent: true,
     }),
   );
   heatPlane.rotation.x = -Math.PI / 2;
@@ -404,6 +436,47 @@ function createScene(
   const n = kernel.n;
   const shown = new Array<number>(rows * cols).fill(0);
   let target = shown.slice();
+
+  // 쿠션 눌림: 깊이 = DENT_MAX × (1 − e^(−1.6·F)), F = Σ 센서값 × e^(−d²/2σ²).
+  // 센서 자리마다 가우시안 종을 더하고, 여러 개가 겹쳐도 DENT_MAX를 넘지 않게 부드럽게 눌러 둔다.
+  // 좌표: 앉은 사람의 왼쪽이 +x, 앞이 +z(압력 중심 표시와 같다). 면은 x축으로 −90° 돌아 있어 지역 y = −z다.
+  const xs = sensorAxis(cols).map((a) => (0.5 - a) * HEAT_W);
+  const zs = sensorAxis(rows).map((a) => (0.5 - a) * HEAT_D);
+  const spacing = Math.min(cols > 1 ? Math.abs(xs[0] - xs[1]) : HEAT_W, rows > 1 ? Math.abs(zs[0] - zs[1]) : HEAT_D);
+  const twoSigma2 = 2 * (DENT_SIGMA * spacing) ** 2;
+  const gauss = (x: number, z: number, r: number, c: number) => Math.exp(-((x - xs[c]) ** 2 + (z - zs[r]) ** 2) / twoSigma2);
+  const heatPos = heatGeo.attributes.position as THREE.BufferAttribute;
+  const vCount = heatPos.count;
+  const sensorCount = rows * cols;
+  const dentW = new Float32Array(vCount * sensorCount);
+  const rimMask = new Float32Array(vCount);
+  for (let v = 0; v < vCount; v++) {
+    const x = heatPos.getX(v);
+    const z = -heatPos.getY(v);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) dentW[v * sensorCount + r * cols + c] = gauss(x, z, r, c);
+    const edge = Math.min(HEAT_W / 2 - Math.abs(x), HEAT_D / 2 - Math.abs(z));
+    const t = Math.min(1, Math.max(0, edge / DENT_RIM));
+    rimMask[v] = t * t * (3 - 2 * t);
+  }
+  const depthOf = (f: number) => DENT_MAX * (1 - Math.exp(-1.6 * f));
+  const shapeCushion = () => {
+    for (let v = 0; v < vCount; v++) {
+      let f = 0;
+      for (let s = 0; s < sensorCount; s++) f += dentW[v * sensorCount + s] * shown[s];
+      // 테두리는 쿠션 몸통 윗면(DENT_MAX 아래)보다 조금 더 내려가 몸통 안으로 들어간다(겹친 면이 깜빡이지 않게)
+      heatPos.setZ(v, -(DENT_MAX + 0.01) * (1 - rimMask[v]) - depthOf(f) * rimMask[v]);
+    }
+    heatPos.needsUpdate = true;
+    heatGeo.computeVertexNormals();
+  };
+  /** 좌판 위 (x, z) 지점이 파인 깊이. 압력 중심 표시를 면에 붙일 때 쓴다 */
+  const depthAt = (x: number, z: number) => {
+    let f = 0;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) f += gauss(x, z, r, c) * shown[r * cols + c];
+    return depthOf(f);
+  };
+  shapeCushion();
+
   const drawHeat = () => {
     const m = Array.from({ length: rows }, (_, r) => shown.slice(r * cols, r * cols + cols));
     const field = barnesGrid(kernel, m, "fade");
@@ -429,8 +502,12 @@ function createScene(
     heatCtx.stroke();
     heatCtx.globalCompositeOperation = "destination-in";
     heatCtx.beginPath();
-    heatCtx.roundRect(0, 0, HEAT_PX, HEAT_PX, 18);
+    heatCtx.roundRect(RIM_PX, RIM_PX, HEAT_PX - 2 * RIM_PX, HEAT_PX - 2 * RIM_PX, 16);
     heatCtx.fill();
+    // 둥글게 내려가는 테두리와 모서리 바깥은 쿠션 색으로 칠해, 압력 지도는 윗면에만 보이게 한다
+    heatCtx.globalCompositeOperation = "destination-over";
+    heatCtx.fillStyle = "#1d2024";
+    heatCtx.fillRect(0, 0, HEAT_PX, HEAT_PX);
     heatCtx.globalCompositeOperation = "source-over";
     heatTex.needsUpdate = true;
   };
@@ -447,10 +524,11 @@ function createScene(
   );
   ring.rotation.x = -Math.PI / 2;
   copMarker.add(ring);
-  copMarker.position.y = SEAT.top + 0.012;
+  const COP_Y = SEAT.top + 0.012;
+  copMarker.position.y = COP_Y;
   copMarker.visible = false;
   chair.add(copMarker);
-  const copTarget = new THREE.Vector3(0, copMarker.position.y, 0);
+  const copTarget = new THREE.Vector3(0, COP_Y, 0);
 
   // 아바타
   const bodyMat = new THREE.MeshPhysicalMaterial({
@@ -463,6 +541,22 @@ function createScene(
   const bones: Record<string, THREE.Bone> = {};
   const rest: Record<string, THREE.Quaternion> = {};
   let model: THREE.Object3D | null = null;
+  // 기준 자세 잔상: 아바타를 복제해 P0 자세로 세워 두는 반투명 인형
+  const ghostMat = new THREE.MeshStandardMaterial({
+    color: 0x6fb6ff,
+    emissive: 0x1d5a99,
+    emissiveIntensity: 0.6,
+    roughness: 0.6,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+    // 아바타와 겹치는 부분은 뒤로 밀어 가려지게 한다. 아바타가 벗어난 부분만 잔상으로 보인다
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 4,
+  });
+  let ghost: THREE.Object3D | null = null;
+  let ghostOn = false;
   let hipsRest: THREE.Vector3 | null = null;
   const baked = new Map<string, { q: Record<string, THREE.Quaternion>; pos: THREE.Vector3 }>();
   let bodyMode: BodyMode = "solid";
@@ -533,6 +627,9 @@ function createScene(
     model.updateMatrixWorld(true);
     // 몸통과 다리가 자리를 잡은 뒤에 손을 허벅지에 올리고 팔 각도를 구한다
     if (contact) arms?.solve(p.hands, contact.thighs);
+  };
+  const applyGhost = () => {
+    if (ghost) ghost.visible = ghostOn && seated;
   };
   const applyBodyMode = () => {
     const ghost = bodyMode === "ghost";
@@ -644,6 +741,17 @@ function createScene(
         }
       });
       hipsRest = bones.Hips.position.clone();
+      // 잔상은 손 접촉·팔 IK·해부학 골격을 붙이기 전에 복제한다(뼈와 메시만 있다)
+      ghost = cloneSkinned(model);
+      ghost.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.material = ghostMat;
+          mesh.castShadow = mesh.receiveShadow = false;
+          mesh.renderOrder = 1;
+        }
+      });
+      ghost.visible = false;
       scene.add(model);
       // 팔 IK는 기준 자세(T 포즈)에서 팔과 손바닥 방향을 재므로 자세를 잡기 전에 만든다
       arms = createArmIk(bones);
@@ -656,6 +764,20 @@ function createScene(
         const q: Record<string, THREE.Quaternion> = {};
         for (const name in rest) q[name] = bones[name].quaternion.clone();
         baked.set(id, { q, pos: model.position.clone() });
+      }
+      // 잔상을 기준 자세(P0)로 세운다. 뼈 이름은 원본과 같다
+      const p0 = baked.get("P0");
+      if (ghost && p0) {
+        const ghostBones: Record<string, THREE.Bone> = {};
+        ghost.traverse((o) => {
+          const bone = o as THREE.Bone;
+          if (bone.isBone) ghostBones[bone.name.replace("mixamorig", "").replace(":", "")] = bone;
+        });
+        for (const name in p0.q) ghostBones[name]?.quaternion.copy(p0.q[name]);
+        ghostBones.Hips?.position.copy(hipsRest);
+        ghost.position.copy(p0.pos);
+        scene.add(ghost);
+        applyGhost();
       }
       applyPose(POSES[currentPosture as PostureId]);
       contact?.resolve();
@@ -755,8 +877,12 @@ function createScene(
         moved = true;
       }
     }
-    if (moved) drawHeat();
+    if (moved) {
+      drawHeat();
+      shapeCushion();
+    }
     copMarker.position.lerp(copTarget, reduceMotion ? 1 : 0.15);
+    copMarker.position.y = COP_Y - depthAt(copMarker.position.x, copMarker.position.z);
     stepRisk(now);
     controls.update();
     renderer.render(scene, camera);
@@ -793,6 +919,11 @@ function createScene(
     setSeated(s) {
       seated = s;
       applyBodyMode();
+      applyGhost();
+    },
+    setGhost(on) {
+      ghostOn = on;
+      applyGhost();
     },
     setView(i) {
       camTween = {
