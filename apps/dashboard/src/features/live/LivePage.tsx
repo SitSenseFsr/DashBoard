@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
@@ -11,6 +11,7 @@ import { BaselineNotice } from "./BaselinePanels";
 import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
+import { useFrameNorm } from "./frameView";
 import { PosturePanel } from "./PosturePanel";
 import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
 import { BalancePanel, PressureMapPanel } from "./SidePanels";
@@ -39,6 +40,65 @@ function baselineRowMajor(grid: SensorGrid, mean: Record<string, number>): numbe
   const out = new Array<number>(grid.rows * grid.cols).fill(0);
   for (const s of grid.sensors) out[s.row * grid.cols + s.col] = mean[s.id] ?? 0;
   return out;
+}
+
+/** 실시간 모드에서 frame이 있으면 3D 뷰의 좌판 지도·압력 중심·아바타를 20Hz frame으로 그린다(#36). 판단은 그대로 second다 */
+function LiveSeatScene({
+  frames,
+  grid,
+  lastSecondT,
+  blendBase,
+  ...props
+}: ComponentProps<typeof SeatScene> & {
+  frames: boolean;
+  grid: SensorGrid;
+  lastSecondT: number | null;
+  blendBase: number[] | undefined;
+}) {
+  const norm = useFrameNorm(frames, lastSecondT);
+  const fromFrames = useMemo(() => {
+    if (!norm) return null;
+    const matrix = toMatrix(grid, norm);
+    const values = matrix.flat();
+    return {
+      matrix,
+      cop: props.seated ? pressureStats(values, grid.rows, grid.cols).cop : null,
+      weights: props.seated ? decompose(values, blendBase) : null,
+    };
+  }, [norm, grid, props.seated, blendBase]);
+  const drive = useMemo<AvatarDrive>(
+    () => (fromFrames?.weights && props.drive.kind === "blend" ? { kind: "blend", weights: fromFrames.weights } : props.drive),
+    [fromFrames, props.drive],
+  );
+  return <SeatScene {...props} matrix={fromFrames?.matrix ?? props.matrix} cop={fromFrames ? fromFrames.cop : props.cop} drive={drive} />;
+}
+
+/** 오른쪽 압력 분포도 3D 뷰와 같은 frame 값으로 그린다 */
+function LivePressureMap({
+  frames,
+  grid,
+  lastSecondT,
+  seated,
+  norm,
+  cop,
+}: {
+  frames: boolean;
+  grid: SensorGrid;
+  lastSecondT: number | null;
+  seated: boolean;
+  norm: readonly number[] | null;
+  cop: ComponentProps<typeof PressureMapPanel>["cop"];
+}) {
+  const frameNorm = useFrameNorm(frames, lastSecondT);
+  const frameCop = useMemo(
+    () => (frameNorm && seated ? pressureStats(toMatrix(grid, frameNorm).flat(), grid.rows, grid.cols).cop : null),
+    [frameNorm, seated, grid],
+  );
+  return frameNorm ? (
+    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} caption="초당 20번 받은 값으로 그린 추정치. 자세 판단은 1초 단위" />
+  ) : (
+    <PressureMapPanel grid={grid} norm={norm} cop={cop} />
+  );
 }
 
 /** `/` 실시간 화면(요구사항 명세서 기능 10). 왼쪽 3D 착석 뷰, 오른쪽 지표, 아래 자세 기록 */
@@ -201,6 +261,8 @@ export function LivePage() {
   }, [mode, grid, lastSecond, sliders, pickId, replayEntry]);
 
   const sim = useMemo(() => (view.seated ? similarity(view.values) : null), [view]);
+  // 실시간 모드(리플레이 아님)에서만 좌판 지도와 아바타를 20Hz frame으로 그린다
+  const frameDisplay = mode === "live" && !replayEntry;
   const drive = useMemo<AvatarDrive>(
     () =>
       mode === "pick"
@@ -231,7 +293,7 @@ export function LivePage() {
     mode === "live" ? (
       <>
         지속 <b className="font-mono font-medium text-heading">{formatClock(durMs)}</b>
-        {view.seated ? (fromServer ? " · 서버 판단" : " · 가까운 패턴") : null}
+        {view.seated ? (fromServer ? " · 서버 판단(1초 단위)" : " · 가까운 패턴") : null}
       </>
     ) : mode === "manual" ? (
       <>
@@ -259,7 +321,11 @@ export function LivePage() {
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         <div className="min-w-0 lg:sticky lg:top-4 lg:flex-1">
           <div className="h-[70vh] min-h-[480px] lg:h-[min(80vh,760px)]">
-            <SeatScene
+            <LiveSeatScene
+              frames={frameDisplay}
+              grid={grid}
+              lastSecondT={lastSecond?.t ?? null}
+              blendBase={blendBase}
               matrix={view.matrix}
               cop={view.cop}
               drive={drive}
@@ -275,7 +341,14 @@ export function LivePage() {
           <PosturePanel mode={mode} shownId={shownId} title={title} meta={meta} similarity={sim} />
           {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
           <BalancePanel balance={view.balance} />
-          <PressureMapPanel grid={grid} norm={view.norm} cop={view.cop} />
+          <LivePressureMap
+            frames={frameDisplay}
+            grid={grid}
+            lastSecondT={lastSecond?.t ?? null}
+            seated={view.seated}
+            norm={view.norm}
+            cop={view.cop}
+          />
           <DevToolsPanel
             mode={mode}
             onMode={(m) => {
