@@ -295,6 +295,8 @@ export function createArmIk(bones: Record<string, THREE.Bone>): ArmIk | null {
 
     // 6. 손가락: 둘째·셋째 마디는 정해진 만큼 굽히고, 뿌리 마디는 손끝이 허벅지에 닿는 각도를 찾는다
     for (const c of a.curls) c.bone.quaternion.copy(c.bent);
+    // 뿌리 마디는 기준 각도에서 다시 찾는다. 앞 프레임 각도가 남아 있으면 그만큼 더 굽어 손끝이 허벅지에 묻힌다
+    for (const kn of a.knuckles) kn.bone.quaternion.copy(kn.rest);
     a.arm.updateWorldMatrix(false, true);
     for (const kn of a.knuckles) {
       kn.bone.getWorldPosition(J);
