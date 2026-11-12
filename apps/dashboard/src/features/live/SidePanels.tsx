@@ -68,13 +68,23 @@ function Ends({ left, right }: { left: string; right: string }) {
 }
 
 /** 위에서 본 좌판 압력: 센서 16개 값을 Barnes 24×24로 채운 지도와 압력 중심 */
-export function PressureMapPanel({ grid, norm, cop }: { grid: SensorGrid; norm: readonly number[] | null; cop: CenterOfPressure | null }) {
+export function PressureMapPanel({
+  grid,
+  norm,
+  cop,
+  caption = "센서 16개 값으로 칸 사이를 채운 추정치",
+}: {
+  grid: SensorGrid;
+  norm: readonly number[] | null;
+  cop: CenterOfPressure | null;
+  caption?: string;
+}) {
   return (
     <Panel title="압력 분포" aside="위에서 본 모습">
       <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} />
       <div className="flex items-center justify-between gap-2">
         <HeatLegend />
-        <span className="text-[11px] text-muted">센서 16개 값으로 칸 사이를 채운 추정치</span>
+        <span className="text-[11px] text-muted">{caption}</span>
       </div>
     </Panel>
   );

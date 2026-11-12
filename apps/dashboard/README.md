@@ -34,7 +34,7 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | `src/app/` | 라우트. `/` 실시간, `/calibration` 기준 자세, `/settings` 설정 |
 | `src/features/shell/` | 공통 헤더(`AppHeader`), 프로필 메뉴(`ProfileMenu`), 알림 배너(`AlertToast`), 카드·버튼 |
 | `src/features/calibration/`, `src/features/settings/` | 기준 자세 화면, 설정 화면 |
-| `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), 손 자리에서 팔 각도를 구하는 `armIk.ts`, 자세 전환 중 움직임 `avatarMotion.ts`, 손 뚫림 보정 `handContact.ts`, `PosturePanel.tsx`·`SidePanels.tsx`는 오른쪽 패널, `DevToolsPanel.tsx`는 시연·시험용 조작을 모은 접이식 카드, `TimelineCard.tsx`는 최근 60분 기록이다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
+| `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), 손 자리에서 팔 각도를 구하는 `armIk.ts`, 자세 전환 중 움직임 `avatarMotion.ts`, 손 뚫림 보정 `handContact.ts`, `PosturePanel.tsx`·`SidePanels.tsx`는 오른쪽 패널, `DevToolsPanel.tsx`는 시연·시험용 조작을 모은 접이식 카드, `frameView.ts`는 20Hz frame을 표시용 값으로 바꾸는 훅, `TimelineCard.tsx`는 최근 60분 기록이다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
 | `src/api/generated/` | OpenAPI에서 생성한 타입(`schema.ts`). 손으로 고치지 않는다 |
 | `src/api/rest/` | REST 클라이언트(`createApi`)와 조회 훅(`useApi`, `useQuery`). 주소는 WebSocket 주소에서 만든다 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
@@ -76,6 +76,7 @@ npm run gen:api      # ../posture-server/contracts/openapi.json → src/api/gene
 - 자세가 바뀔 때 몸통이 먼저 움직이고 목·머리가 조금 늦게 따라간다(자세 선택은 0.12초 늦게 출발, 실시간은 따라가는 시간 0.13초 대 0.2초). 실시간 모드에서 목표 자세를 따라가는 속도는 프레임 수가 아니라 시간으로 정해, 화면이 느린 기기에서도 같은 시간에 같은 만큼 움직인다.
 - 아바타 입력은 세 가지다(오른쪽 맨 아래 "개발자 도구" 카드에서 고른다. 기본은 실시간).
   - 실시간: 센서 16개 값에서 기준 자세(P0) 예시값을 뺀 변화량을 자세별 변화 패턴의 음이 아닌 조합으로 나누고(`lib/postureBlend.ts`의 `decompose`), 그 비율만큼 자세들을 섞어 아바타가 연속으로 움직인다. 서버가 자세(`second.posture`)를 보내면 패널에는 그 판단을 보이고, 없으면 가장 가까운 패턴을 보인다.
+- 실시간 모드에서 좌판 지도(3D 뷰와 오른쪽 압력 분포), 압력 중심 점, 아바타는 1초 중앙값(`second`) 대신 20Hz `frame.raw`로 그린다(#36, `src/features/live/frameView.ts`). `raw / 4095`로 바꾸고 최근 프레임을 지수 가중 평균(시간 상수 0.1초)해 떨림을 줄인다. 자세 판단, 알림, 균형 수치, 패턴 유사도, 기록은 그대로 `second`를 쓴다. 그래서 지도와 아바타가 판단보다 먼저 움직일 수 있고, 화면에 "자세 판단은 1초 단위"라고 적는다. frame이 끊기면 `second` 값으로 그리고, 리플레이는 1초 기록을 쓴다.
   - 직접 조작: 좌우·앞뒤·등 말림 슬라이더로 가상 센서값 16개를 만들어 같은 경로로 그린다. 자동 움직임이 있다.
   - 자세 선택: P0~P5 예시값과 고정 자세로 그린다. 데모 자동 재생이 있다.
 - 패턴 유사도는 자세별 예시 압력값과의 거리(소프트맥스)다. 자세 분류 모델의 확률이 아니다. 예시값(`TEMPLATES`)은 디자인 시안에서 손으로 정한 값이라, 실측이나 개인 Baseline이 생기면 바꾼다.
