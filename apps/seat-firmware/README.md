@@ -86,6 +86,7 @@ C0:0,C1:100,C2:200,C3:300,C4:400,C5:500,C6:600,C7:700,C8:800,C9:900,C10:1000,C11
 | `src/` | MUX 스캔, ADC 측정, 프레임 송신, 진동 명령 수신 |
 | `bench/` | 상세설계서 6.1 하드웨어 시험 절차와 결과 기록 |
 | `bench/fsr-connection-test/` | FSR 16채널 연결 시험용 PC 모니터. 사용법은 그 폴더 README에 있다 |
+| `bench/fsr-measurement-test/` | FSR 측정 시험용 기록기와 요약 도구. 원시값을 `recordings/`에 저장하며 이 폴더는 커밋하지 않는다 |
 
 ## 실행 방법
 
