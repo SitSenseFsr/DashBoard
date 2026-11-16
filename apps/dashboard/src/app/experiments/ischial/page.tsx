@@ -3,9 +3,12 @@
 import { useMemo } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
 import { toMatrix } from "@/components/charts/PressureHeatmap";
-import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
+import { barnesGrid, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
 import { BONE_HALF_GAP, fitIschial } from "@/lib/ischialFit";
-import { HeightField3D } from "./HeightField3D";
+import {
+  HeightField3D,
+  type SamplePoint,
+} from "@/components/charts/HeightField3D";
 
 /**
  * 실험 페이지(메뉴에 없음): 같은 센서 값을 두 방식의 3D 곡면으로 나란히 본다.
@@ -27,6 +30,17 @@ export default function IschialExperimentPage() {
     [kernel, matrix],
   );
   const fit = useMemo(() => fitIschial(matrix, kernel.n), [matrix, kernel.n]);
+  const points = useMemo<SamplePoint[]>(() => {
+    const xs = sensorAxis(grid.cols);
+    const ys = sensorAxis(grid.rows);
+    return matrix.flatMap((row, r) =>
+      row.map((v, c) => ({
+        x: xs[c],
+        y: ys[r],
+        v: Number.isFinite(v) ? v : 0,
+      })),
+    );
+  }, [matrix, grid.rows, grid.cols]);
 
   return (
     <main className="mx-auto flex max-w-[1200px] flex-col gap-4 p-4">
@@ -48,6 +62,7 @@ export default function IschialExperimentPage() {
             field={barnes}
             n={kernel.n}
             label="Barnes 보간 3D 압력 곡면"
+            points={points}
           />
         </section>
         <section className="flex flex-col gap-2">
@@ -57,6 +72,7 @@ export default function IschialExperimentPage() {
               field={fit.field}
               n={kernel.n}
               label="좌골 두 개 모델 3D 압력 곡면"
+              points={points}
             />
           ) : (
             <p className="text-sm opacity-70">센서 값이 없습니다.</p>
