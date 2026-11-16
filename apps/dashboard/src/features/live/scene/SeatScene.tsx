@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bone, EyeOff, PersonStanding, User } from "lucide-react";
+import { Bone, EyeOff, Palette, PersonStanding, User } from "lucide-react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -38,7 +38,7 @@ import {
   type Hands,
 } from "./avatarMotion";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
-import { useBaselineGhost, useSceneQuality, type SceneQuality } from "./quality";
+import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
 const SKELETON_URL = "/models/skeleton.glb";
@@ -119,6 +119,7 @@ interface SceneApi {
   setBodyMode: (mode: BodyMode) => void;
   setRisk: (on: boolean) => void;
   setGhost: (on: boolean) => void;
+  setAvatarColor: (hex: number) => void;
   setRiskTime: (t: "real" | "demo") => void;
   setRiskPosture: (id: PostureId | null) => void;
   setQuality: (q: SceneQuality) => void;
@@ -144,6 +145,9 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   // 기준 자세 잔상: 켜고 끈 상태를 브라우저에 저장한다
   const [ghostChoice, setGhostChoice] = useBaselineGhost();
   const ghostOn = ghostChoice === "on";
+  // 아바타 색: 팔레트에서 고르고 브라우저에 저장한다
+  const [avatarColor, setAvatarColor] = useAvatarColor();
+  const avatarHex = (AVATAR_COLORS.find((c) => c.value === avatarColor) ?? AVATAR_COLORS[0]).hex;
   const [lightInfo, setLightInfo] = useState<{ light: boolean; fps: number | null }>({ light: false, fps: null });
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
@@ -170,6 +174,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   useEffect(() => apiRef.current?.setRiskTime(riskTime), [riskTime, loading]);
   useEffect(() => apiRef.current?.setRisk(riskOn), [riskOn, loading]);
   useEffect(() => apiRef.current?.setGhost(ghostOn), [ghostOn, loading]);
+  useEffect(() => apiRef.current?.setAvatarColor(avatarHex), [avatarHex, loading]);
   useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
   useEffect(() => apiRef.current?.setOnLight((light, fps) => setLightInfo({ light, fps })), [loading]);
   useEffect(() => apiRef.current?.setQuality(quality), [quality, loading]);
@@ -211,6 +216,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
             <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border" />
             <IconSeg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
           </div>
+          <AvatarColorPicker value={avatarColor} onChange={setAvatarColor} />
           <button
             type="button"
             aria-pressed={ghostOn}
@@ -259,6 +265,70 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
         <span>1.00</span>
       </div>
     </section>
+  );
+}
+
+const hexCss = (hex: number) => `#${hex.toString(16).padStart(6, "0")}`;
+
+/** 아바타 색 고르기: 팔레트 버튼을 누르면 색 견본이 펼쳐진다. 바깥을 누르거나 Esc로 닫는다 */
+function AvatarColorPicker({ value, onChange }: { value: string; onChange: (v: (typeof AVATAR_COLORS)[number]["value"]) => void }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const current = AVATAR_COLORS.find((c) => c.value === value) ?? AVATAR_COLORS[0];
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="true"
+        aria-label={`아바타 색: ${current.label}`}
+        title="아바타 색 바꾸기"
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-[42px] items-center gap-1.5 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading"
+      >
+        <Palette className="size-4" aria-hidden />
+        <span className="size-3.5 rounded-full border border-white/30" style={{ background: hexCss(current.hex) }} aria-hidden />
+      </button>
+      {open ? (
+        <div
+          role="radiogroup"
+          aria-label="아바타 색"
+          className="absolute right-0 top-[48px] z-10 grid w-[188px] grid-cols-4 gap-2 rounded-xl border border-card-border bg-[rgba(14,16,18,0.94)] p-3 shadow-lg"
+        >
+          {AVATAR_COLORS.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              role="radio"
+              aria-checked={c.value === value}
+              aria-label={c.label}
+              title={c.label}
+              onClick={() => {
+                onChange(c.value);
+                setOpen(false);
+              }}
+              className="size-9 rounded-full border-2 border-transparent transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-checked:border-heading"
+              style={{ background: hexCss(c.hex) }}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -383,44 +453,117 @@ function createScene(
     scene.add(disc);
   }
 
-  // 의자
+  // 의자: 사무용 의자 모양. 좌판(쿠션)은 압력 지도와 눌림 계산에 쓰는 SEAT 크기를 그대로 쓰고,
+  // 그 아래 성형 셸·빛나는 띠, 감싸는 등받이, 가스 실린더와 다섯 갈래 받침을 코드로 만든다
   const chair = new THREE.Group();
   scene.add(chair);
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b2f35, metalness: 0.65, roughness: 0.35 });
   const shellMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, metalness: 0.1, roughness: 0.6 });
-  // 쿠션 몸통은 눌림 깊이만큼 낮게 두고, 그 위를 압력 지도 면(아래)이 덮는다
-  const cushion = new THREE.Mesh(
-    new RoundedBoxGeometry(SEAT.w, SEAT.t - DENT_MAX, SEAT.d, 4, 0.018),
-    shellMat,
+  const moldMat = new THREE.MeshPhysicalMaterial({
+    color: 0x2a2f36,
+    metalness: 0.2,
+    roughness: 0.42,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.35,
+  });
+  const alloyMat = new THREE.MeshStandardMaterial({ color: 0xa7b0ba, metalness: 0.92, roughness: 0.24 });
+  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x15181c, metalness: 0.6, roughness: 0.4 });
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0x0c2a2a,
+    emissive: 0x38e0c8,
+    emissiveIntensity: 0.55,
+    roughness: 0.5,
+  });
+  const solid = <T extends THREE.Object3D>(o: T) => {
+    o.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) c.castShadow = c.receiveShadow = true;
+    });
+    chair.add(o);
+    return o;
+  };
+
+  // 좌판: 쿠션 몸통은 눌림 깊이만큼 낮게 두고, 그 위를 압력 지도 면(아래)이 덮는다
+  const cushion = solid(
+    new THREE.Mesh(new RoundedBoxGeometry(SEAT.w, SEAT.t - DENT_MAX, SEAT.d, 4, 0.018), shellMat),
   );
   cushion.position.set(0, SEAT.top - DENT_MAX - (SEAT.t - DENT_MAX) / 2, 0);
-  cushion.castShadow = cushion.receiveShadow = true;
-  chair.add(cushion);
-  const back = new THREE.Mesh(new RoundedBoxGeometry(SEAT.w - 0.02, 0.36, 0.03, 4, 0.012), shellMat);
-  back.position.set(0, SEAT.top + 0.3, -SEAT.d / 2 - 0.035);
-  back.rotation.x = -0.16;
-  back.castShadow = back.receiveShadow = true;
-  chair.add(back);
-  const tube = (a: number[], b: number[], r = 0.011) => {
-    const A = new THREE.Vector3(...a);
-    const B = new THREE.Vector3(...b);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 16), frameMat);
-    m.position.copy(A).add(B).multiplyScalar(0.5);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
-    m.castShadow = true;
-    chair.add(m);
-  };
-  const hx = SEAT.w / 2 - 0.03;
-  const hz = SEAT.d / 2 - 0.03;
   const under = SEAT.top - SEAT.t;
-  for (const sx of [-1, 1]) {
-    tube([sx * hx, under, hz], [sx * (hx + 0.03), 0.01, hz + 0.05]);
-    tube([sx * hx, under, -hz], [sx * (hx + 0.03), 0.01, -hz - 0.04]);
-    tube([sx * (hx + 0.03), 0.01, hz + 0.05], [sx * (hx + 0.03), 0.01, -hz - 0.04]);
-    tube([sx * hx, under, -hz], [sx * (hx - 0.01), SEAT.top + 0.14, -SEAT.d / 2 - 0.05]);
+  // 빛나는 띠(쿠션과 셸 사이 이음매)와 그 아래 성형 셸
+  const glow = new THREE.Mesh(new RoundedBoxGeometry(SEAT.w + 0.012, 0.006, SEAT.d + 0.012, 3, 0.003), glowMat);
+  glow.position.set(0, under - 0.002, 0);
+  chair.add(glow);
+  const mold = solid(new THREE.Mesh(new RoundedBoxGeometry(SEAT.w + 0.03, 0.03, SEAT.d + 0.03, 5, 0.014), moldMat));
+  mold.position.set(0, under - 0.02, 0);
+
+  // 등받이: 모서리가 둥근(스퀘클) 판을 양옆이 앞으로 감싸게 휘고, 허리 자리를 앞으로 볼록하게 민다
+  const BACK = { w: SEAT.w - 0.01, h: 0.46, t: 0.034, y: SEAT.top + 0.31, z: -SEAT.d / 2 - 0.06, tilt: -0.2 };
+  const backGeo = new THREE.BoxGeometry(BACK.w, BACK.h, BACK.t, 28, 24, 1);
+  {
+    const p = backGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      let x = p.getX(i);
+      let y = p.getY(i);
+      const u = x / (BACK.w / 2);
+      const v = y / (BACK.h / 2);
+      const inf = Math.max(Math.abs(u), Math.abs(v));
+      if (inf > 1e-6) {
+        const k = inf / Math.pow(Math.abs(u) ** 4 + Math.abs(v) ** 4, 1 / 4);
+        x *= k;
+        y *= k;
+      }
+      const wrap = 0.5 * x * x;
+      const lumbar = 0.01 * Math.exp(-(((y + BACK.h * 0.18) / 0.07) ** 2));
+      p.setXYZ(i, x, y, p.getZ(i) + wrap + lumbar);
+    }
+    backGeo.computeVertexNormals();
   }
-  tube([-hx, under, hz - 0.02], [hx, under, hz - 0.02], 0.009);
-  tube([-hx, under, -hz + 0.02], [hx, under, -hz + 0.02], 0.009);
+  const back = solid(new THREE.Mesh(backGeo, [moldMat, moldMat, moldMat, moldMat, shellMat, moldMat]));
+  back.position.set(0, BACK.y, BACK.z);
+  back.rotation.x = BACK.tilt;
+
+  const tube = (pts: number[][], r: number, mat: THREE.Material) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(...q)));
+    return solid(new THREE.Mesh(new THREE.TubeGeometry(curve, 32, r, 14, false), mat));
+  };
+  // 등받이 기둥: 좌판 뒤 아래에서 휘어 올라가 등받이 뒷면 가운데를 잡는다
+  const backRear = BACK.z - BACK.t / 2 - 0.004;
+  tube(
+    [
+      [0, under - 0.03, -0.12],
+      [0, under - 0.035, -SEAT.d / 2 - 0.02],
+      [0, SEAT.top + 0.02, backRear - 0.03],
+      [0, BACK.y - 0.02, backRear + 0.012],
+    ],
+    0.016,
+    darkMetal,
+  );
+
+  // 기계 장치, 가스 실린더, 다섯 갈래 받침과 바퀴
+  const mech = solid(new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.045, 0.22, 3, 0.012), darkMetal));
+  mech.position.set(0, under - 0.06, -0.01);
+  const BASE_Y = 0.085;
+  const sleeve = solid(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.2, 28), darkMetal));
+  sleeve.position.set(0, BASE_Y + 0.1 + 0.02, 0);
+  const piston = solid(new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, under - 0.08 - (BASE_Y + 0.2), 24), alloyMat));
+  piston.position.set(0, (under - 0.08 + BASE_Y + 0.22) / 2, 0);
+  const hub = solid(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.058, 0.04, 32), alloyMat));
+  hub.position.set(0, BASE_Y, 0);
+  const LEG = 0.34;
+  for (let k = 0; k < 5; k++) {
+    // 한 갈래는 뒤로 두어 앞쪽 두 갈래가 발 사이를 피하게 한다
+    const a = Math.PI + (k * 2 * Math.PI) / 5;
+    const leg = new THREE.Group();
+    const arm = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.03, LEG, 3, 0.012), alloyMat);
+    arm.position.set(0, BASE_Y - 0.01, LEG / 2);
+    arm.rotation.x = 0.07;
+    const fork = new THREE.Mesh(new RoundedBoxGeometry(0.036, 0.032, 0.03, 2, 0.008), darkMetal);
+    fork.position.set(0, 0.052, LEG - 0.012);
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.034, 24), darkMetal);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(0, 0.026, LEG + 0.012);
+    leg.add(arm, fork, wheel);
+    leg.rotation.y = a;
+    solid(leg);
+  }
 
   // 좌판 압력 지도: Barnes 보간 격자를 캔버스 텍스처로 입힌다
   const kernel = makeBarnesKernel(rows, cols);
@@ -963,6 +1106,12 @@ function createScene(
       seated = s;
       applyBodyMode();
       applyGhost();
+    },
+    setAvatarColor(hex) {
+      bodyMat.color.setHex(hex);
+      // 부위 부담 색칠은 정점 색을 이 바탕색으로 나눠 쓰므로 같이 바꾼다
+      SKIN_BASE.copy(bodyMat.color);
+      if (skins.length) paintSkin(skins, riskState.show, riskOn && seated && bodyMode !== "off", anatomy !== null, SKIN_BASE);
     },
     setGhost(on) {
       ghostOn = on;

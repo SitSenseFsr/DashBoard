@@ -1,8 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { Balance, CenterOfPressure, SensorGrid } from "@/api/live/types";
-import { HeatLegend, SeatHeatmap } from "@/components/charts";
+import { HeatLegend, SeatHeatmap, toMatrix } from "@/components/charts";
+import { HeightField3D, type SamplePoint } from "@/components/charts/HeightField3D";
+import { PillToggle } from "@/components/ui/PillToggle";
+import { barnesGrid, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
+import { fitIschial } from "@/lib/ischialFit";
+import { createStoredChoice } from "@/lib/storedChoice";
 
 function Panel({ title, aside, children, className }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -67,7 +72,15 @@ function Ends({ left, right }: { left: string; right: string }) {
   );
 }
 
-/** 위에서 본 좌판 압력: 센서 16개 값을 Barnes 24×24로 채운 지도와 압력 중심 */
+type MapView = "flat" | "surface";
+type SurfaceModel = "barnes" | "ischial";
+const useMapView = createStoredChoice<MapView>("sitsense.pressureMapView", ["flat", "surface"], "flat");
+const useSurfaceModel = createStoredChoice<SurfaceModel>("sitsense.pressureSurfaceModel", ["barnes", "ischial"], "barnes");
+
+/**
+ * 압력 분포 카드. 평면은 위에서 본 지도(Barnes 24×24)와 압력 중심,
+ * 3D 그래프는 같은 값을 z축 높이로 세운 곡면과 센서 16개 점을 보인다.
+ */
 export function PressureMapPanel({
   grid,
   norm,
@@ -79,13 +92,64 @@ export function PressureMapPanel({
   cop: CenterOfPressure | null;
   caption?: string;
 }) {
+  const [view, setView] = useMapView();
   return (
-    <Panel title="압력 분포" aside="위에서 본 모습">
-      <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} />
+    <Panel title="압력 분포" aside={view === "flat" ? "위에서 본 모습" : "z = 압력"}>
+      <PillToggle
+        ariaLabel="압력 분포 보기 방식"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: "flat", label: "평면" },
+          { value: "surface", label: "3D 그래프" },
+        ]}
+      />
+      {view === "flat" ? <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} /> : <PressureSurface grid={grid} norm={norm} />}
       <div className="flex items-center justify-between gap-2">
         <HeatLegend />
         <span className="text-[11px] text-muted">{caption}</span>
       </div>
     </Panel>
+  );
+}
+
+/** 3D 그래프: Barnes 보간 곡면 또는 좌골 두 개 가우시안 모델(가정) */
+function PressureSurface({ grid, norm }: { grid: SensorGrid; norm: readonly number[] | null }) {
+  const [model, setModel] = useSurfaceModel();
+  const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
+  const kernel = useMemo(() => makeBarnesKernel(grid.rows, grid.cols), [grid.rows, grid.cols]);
+  const barnes = useMemo(() => (model === "barnes" ? barnesGrid(kernel, matrix, "fade") : null), [model, kernel, matrix]);
+  const fit = useMemo(() => (model === "ischial" ? fitIschial(matrix, kernel.n) : null), [model, matrix, kernel.n]);
+  const points = useMemo<SamplePoint[]>(() => {
+    const xs = sensorAxis(grid.cols);
+    const ys = sensorAxis(grid.rows);
+    return matrix.flatMap((row, r) => row.map((v, c) => ({ x: xs[c], y: ys[r], v: Number.isFinite(v) ? v : 0 })));
+  }, [matrix, grid.rows, grid.cols]);
+  const field = model === "barnes" ? barnes : (fit?.field ?? null);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {field ? (
+        <HeightField3D field={field} n={kernel.n} points={points} tone="card" label="좌판 압력 3D 곡면. 흰 점은 센서 16개의 값" />
+      ) : (
+        <p className="py-10 text-center text-[12px] text-muted">센서 값이 없습니다.</p>
+      )}
+      <p className="text-center font-serif text-[11px] italic text-muted">
+        <span className="text-[#f87171]">x</span> 좌 → 우 · <span className="text-[#4ade80]">y</span> 앞 → 뒤 ·{" "}
+        <span className="text-[#60a5fa]">z</span> 압력(0~1) · 흰 점: 센서 값
+      </p>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] text-muted">곡면 모델</span>
+        <PillToggle
+          ariaLabel="3D 곡면 모델"
+          value={model}
+          onChange={setModel}
+          options={[
+            { value: "barnes", label: "Barnes 보간" },
+            { value: "ischial", label: "좌골 두 개(가정)" },
+          ]}
+        />
+      </div>
+    </div>
   );
 }

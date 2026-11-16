@@ -12,3 +12,22 @@ export const useSceneQuality = createStoredChoice<SceneQuality>("sitsense.sceneQ
 
 /** 기준 자세 잔상(파란 반투명 인형)을 켤지. 3D 착석 뷰 위쪽 버튼으로 바꾸고 브라우저에 저장한다 */
 export const useBaselineGhost = createStoredChoice<"on" | "off">("sitsense.baselineGhost", ["on", "off"], "off");
+
+/** 아바타 색. 3D 착석 뷰 위쪽 팔레트 버튼으로 고르고 브라우저에 저장한다 */
+export const AVATAR_COLORS = [
+  { value: "silver", label: "실버", hex: 0xd3d8de },
+  { value: "white", label: "화이트", hex: 0xf2f1ec },
+  { value: "graphite", label: "그라파이트", hex: 0x60666f },
+  { value: "sand", label: "샌드", hex: 0xd9c4a4 },
+  { value: "mint", label: "민트", hex: 0x9ed9c6 },
+  { value: "coral", label: "코랄", hex: 0xf0a28e },
+  { value: "lavender", label: "라벤더", hex: 0xbcaee8 },
+  // 기준 자세 잔상(하늘색)과 헷갈리지 않게 진한 파랑으로 둔다
+  { value: "blue", label: "블루", hex: 0x4f78d8 },
+] as const;
+export type AvatarColor = (typeof AVATAR_COLORS)[number]["value"];
+export const useAvatarColor = createStoredChoice<AvatarColor>(
+  "sitsense.avatarColor",
+  AVATAR_COLORS.map((c) => c.value),
+  "silver",
+);
