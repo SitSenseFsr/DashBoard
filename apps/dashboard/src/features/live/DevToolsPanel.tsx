@@ -5,7 +5,13 @@ import { POSTURE_IDS, type PostureId } from "@/api/live/types";
 import { POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
 import { createStoredChoice } from "@/lib/storedChoice";
 import { MockSitterControls } from "./BaselinePanels";
-import { QUALITY_MODES, useSceneQuality } from "./scene/quality";
+import { QUALITY_MODES, useLegCross, useSceneQuality } from "./scene/quality";
+
+const LEG_OPTIONS = [
+  { value: "none", label: "안 꼼" },
+  { value: "right", label: "오른 다리 위" },
+  { value: "left", label: "왼 다리 위" },
+] as const;
 
 export type ControlMode = "live" | "manual" | "pick";
 export interface Sliders {
@@ -44,6 +50,7 @@ export interface DevToolsPanelProps {
 export function DevToolsPanel(p: DevToolsPanelProps) {
   const [openState, setOpenState] = useDevToolsOpen();
   const [quality, setQuality] = useSceneQuality();
+  const [legCross, setLegCross] = useLegCross();
   const open = openState === "open";
   return (
     <section className="rounded-[18px] border border-dashed border-card-border bg-surface">
@@ -103,6 +110,14 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
                 </GhostButton>
               </>
             ) : null}
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <h3 className="text-[13px] font-semibold text-body">다리 꼬기</h3>
+            <Segmented label="다리 꼬기" options={LEG_OPTIONS} value={legCross} onChange={setLegCross} />
+            <p className="text-[12px] text-muted">
+              아바타만 다리를 꼬아 보입니다. 지금 서버는 다리 꼬기를 알아내지 못합니다. 다리를 꼰 압력 데이터에 라벨을 붙여 모으면 자세 판단에 넣을 수 있습니다.
+            </p>
           </div>
 
           <MockSitterControls />

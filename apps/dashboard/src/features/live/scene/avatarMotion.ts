@@ -14,10 +14,19 @@ import { POSES, SIDES, type HandRest, type Side } from "./poses";
  * - 실시간(blend) 모드에서 목표를 따라가는 속도는 프레임 수가 아니라 시간으로 정한다.
  */
 
-/** 실시간 모드에서 목표 자세의 63%까지 따라가는 데 걸리는 시간(초). 60fps에서 프레임마다 12%를 따라가던 것과 같다 */
-export const FOLLOW_TAU = 0.13;
+/**
+ * 실시간 모드에서 목표 자세의 63%까지 따라가는 데 걸리는 시간(초).
+ * 압력은 0.1초마다 새 값이 와서 목표가 자잘하게 흔들린다. 0.13초로는 그 흔들림이 몸에 그대로 보여 0.3초로 늦췄다(#72).
+ */
+export const FOLLOW_TAU = 0.3;
 /** 목·머리가 따라가는 시간(초). 몸통보다 조금 느리다 */
-export const FOLLOW_TAU_LAGGED = 0.2;
+export const FOLLOW_TAU_LAGGED = 0.45;
+/** 손 자리가 따라가는 시간(초). 팔은 손 자리에서 매 프레임 다시 구하므로, 손 자리를 몸통보다 느리게 옮겨야 팔이 튀지 않는다 */
+export const HAND_TAU = 0.6;
+/** 다리 꼬기 전환에서 한 구간(예: 안 꼼 → 무릎 들기)에 걸리는 시간(ms). 꼬기 한 번은 두 구간이다 */
+export const LEG_SEGMENT_MS = 600;
+/** 다리 꼬기 전환이 덮어쓰는 뼈 */
+export const isLegBone = (name: string) => /(UpLeg|Leg|Foot)$/.test(name);
 /** 자세 하나로 전환할 때 목·머리가 늦게 출발하는 시간(ms) */
 export const TWEEN_LAG_MS = 120;
 /** 몸통보다 늦게 따라가는 뼈 */

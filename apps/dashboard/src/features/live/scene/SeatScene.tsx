@@ -28,6 +28,9 @@ import { createHandContact, type HandContact } from "./handContact";
 import {
   FOLLOW_TAU,
   FOLLOW_TAU_LAGGED,
+  HAND_TAU,
+  LEG_SEGMENT_MS,
+  isLegBone,
   LAGGED_BONES,
   TWEEN_LAG_MS,
   blendHands,
@@ -37,8 +40,8 @@ import {
   placeArms,
   type Hands,
 } from "./avatarMotion";
-import { CHAIN, POSES, SEAT, type Pose } from "./poses";
-import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useSceneQuality, type SceneQuality } from "./quality";
+import { CHAIN, LEG_SHAPES, POSES, SEAT, legPath, withLegCross, type LegCross, type LegShape, type Pose } from "./poses";
+import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useLegCross, useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
 const SKELETON_URL = "/models/skeleton.glb";
@@ -120,6 +123,7 @@ interface SceneApi {
   setRisk: (on: boolean) => void;
   setGhost: (on: boolean) => void;
   setAvatarColor: (hex: number) => void;
+  setLegCross: (cross: LegCross) => void;
   setRiskTime: (t: "real" | "demo") => void;
   setRiskPosture: (id: PostureId | null) => void;
   setQuality: (q: SceneQuality) => void;
@@ -148,6 +152,8 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   // 아바타 색: 팔레트에서 고르고 브라우저에 저장한다
   const [avatarColor, setAvatarColor] = useAvatarColor();
   const avatarHex = (AVATAR_COLORS.find((c) => c.value === avatarColor) ?? AVATAR_COLORS[0]).hex;
+  // 다리 꼬기: 개발자 도구에서 고른다
+  const [legCross] = useLegCross();
   const [lightInfo, setLightInfo] = useState<{ light: boolean; fps: number | null }>({ light: false, fps: null });
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
@@ -175,6 +181,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   useEffect(() => apiRef.current?.setRisk(riskOn), [riskOn, loading]);
   useEffect(() => apiRef.current?.setGhost(ghostOn), [ghostOn, loading]);
   useEffect(() => apiRef.current?.setAvatarColor(avatarHex), [avatarHex, loading]);
+  useEffect(() => apiRef.current?.setLegCross(legCross), [legCross, loading]);
   useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
   useEffect(() => apiRef.current?.setOnLight((light, fps) => setLightInfo({ light, fps })), [loading]);
   useEffect(() => apiRef.current?.setQuality(quality), [quality, loading]);
@@ -713,7 +720,17 @@ function createScene(
   let ghost: THREE.Object3D | null = null;
   let ghostOn = false;
   let hipsRest: THREE.Vector3 | null = null;
-  const baked = new Map<string, { q: Record<string, THREE.Quaternion>; pos: THREE.Vector3 }>();
+  type Baked = Map<string, { q: Record<string, THREE.Quaternion>; pos: THREE.Vector3 }>;
+  // 다리 꼬기마다 자세별 뼈 회전값을 따로 구워 두고, 지금 다리 꼬기에 맞는 묶음을 baked로 쓴다
+  const bakedByCross = new Map<LegShape, Baked>(LEG_SHAPES.map((c) => [c, new Map()]));
+  let legCross: LegCross = "none";
+  let baked: Baked = bakedByCross.get("none")!;
+  // 다리 꼬기 전환: 시작할 때의 다리 회전에서 출발해 무릎을 든 중간 자세를 거쳐 목표 모양으로 간다(#76)
+  let legMove: { from: Record<string, THREE.Quaternion>; path: LegShape[]; t0: number } | null = null;
+  /** 실시간 모드에서 다리 모양마다 섞어 둔 다리 뼈 목표 회전 */
+  const legBlend = new Map<LegShape, Record<string, THREE.Quaternion>>();
+  /** 지금 다리 꼬기를 덮어쓴 자세 */
+  const poseOf = (id: string) => withLegCross(POSES[id as PostureId], legCross);
   let bodyMode: BodyMode = "solid";
   let seated = true;
   // 부위 부담 보기(#33)
@@ -811,24 +828,39 @@ function createScene(
     }
   };
   /** 미리 계산한 자세들을 가중치로 섞어 follow에 넣는다(쿼터니언은 누적 비율로 차례로 slerp) */
-  const computeBlend = () => {
-    const base = baked.get("P0");
-    if (!blendWeights || !base) return;
-    const w = riskOn && riskPosture ? oneHot(riskPosture) : blendWeights;
+  /** set의 자세들을 w 비율로 섞은 뼈 회전을 out에 넣는다. only가 있으면 그 뼈만 */
+  const blendInto = (set: Baked, w: PostureWeights, out: Record<string, THREE.Quaternion>, only?: (n: string) => boolean) => {
+    const base = set.get("P0");
+    if (!base) return;
     for (const name in rest) {
-      const q = follow.q[name] ?? (follow.q[name] = new THREE.Quaternion());
+      if (only && !only(name)) continue;
+      const q = out[name] ?? (out[name] = new THREE.Quaternion());
       q.copy(base.q[name]);
       let acc = w.P0;
       for (const id of ["P1", "P2", "P3", "P4", "P5"] as const) {
-        const target = baked.get(id);
+        const target = set.get(id);
         if (!target || w[id] <= 1e-4) continue;
         acc += w[id];
         q.slerp(target.q[name], w[id] / acc);
       }
     }
+  };
+  const computeBlend = () => {
+    const base = baked.get("P0");
+    if (!blendWeights || !base) return;
+    const w = riskOn && riskPosture ? oneHot(riskPosture) : blendWeights;
+    blendInto(baked, w, follow.q);
+    if (legMove) {
+      for (const shape of legMove.path) {
+        const out = legBlend.get(shape) ?? {};
+        blendInto(bakedByCross.get(shape)!, w, out, isLegBone);
+        legBlend.set(shape, out);
+      }
+    }
     follow.pos.set(0, 0, 0);
     for (const [id, b] of baked) follow.pos.addScaledVector(b.pos, w[id as PostureId] ?? 0);
     blendHands(w, follow.hands);
+    if (legCross !== "none") Object.assign(follow.hands, copyHands(poseOf("P0").hands));
     follow.ready = true;
   };
   const startTween = (id: string) => {
@@ -841,7 +873,7 @@ function createScene(
       fromPos: model.position.clone(),
       fromHands: copyHands(hands),
       to,
-      toHands: copyHands(POSES[id as PostureId].hands),
+      toHands: copyHands(poseOf(id).hands),
       t0: performance.now(),
       dur: reduceMotion ? 1 : 900,
     };
@@ -932,15 +964,17 @@ function createScene(
       // 자세마다 뼈 회전값을 미리 계산해 둔다. 손이 다리나 좌판에 파묻힌 자세는 팔을 들어 꺼낸다
       applyPose(POSES.P0);
       contact = createHandContact(model, bones);
-      for (const [id, p] of Object.entries(POSES)) {
-        applyPose(p);
-        contact?.resolve();
-        const q: Record<string, THREE.Quaternion> = {};
-        for (const name in rest) q[name] = bones[name].quaternion.clone();
-        baked.set(id, { q, pos: model.position.clone() });
+      for (const cross of LEG_SHAPES) {
+        for (const [id, p] of Object.entries(POSES)) {
+          applyPose(withLegCross(p, cross));
+          contact?.resolve();
+          const q: Record<string, THREE.Quaternion> = {};
+          for (const name in rest) q[name] = bones[name].quaternion.clone();
+          bakedByCross.get(cross)!.set(id, { q, pos: model.position.clone() });
+        }
       }
       // 잔상을 기준 자세(P0)로 세운다. 뼈 이름은 원본과 같다
-      const p0 = baked.get("P0");
+      const p0 = bakedByCross.get("none")!.get("P0");
       if (ghost && p0) {
         const ghostBones: Record<string, THREE.Bone> = {};
         ghost.traverse((o) => {
@@ -953,7 +987,7 @@ function createScene(
         scene.add(ghost);
         applyGhost();
       }
-      applyPose(POSES[currentPosture as PostureId]);
+      applyPose(poseOf(currentPosture));
       contact?.resolve();
       if (driveKind === "blend") computeBlend();
       skins = setupRiskSkin(model, bodyMat);
@@ -1023,6 +1057,24 @@ function createScene(
   };
   host.addEventListener("wheel", onWheel, { capture: true });
 
+  /** 다리 꼬기 전환 중이면 다리 뼈를 경로를 따라 덮어쓴다. 구간마다 천천히 출발해 천천히 멈춘다 */
+  const legTarget = (shape: LegShape, name: string) =>
+    driveKind === "blend" ? legBlend.get(shape)?.[name] : bakedByCross.get(shape)?.get(currentPosture)?.q[name];
+  const stepLegs = (now: number) => {
+    if (!legMove) return;
+    const n = legMove.path.length;
+    const u = reduceMotion ? n : Math.min(n, (now - legMove.t0) / LEG_SEGMENT_MS);
+    const seg = Math.min(n - 1, Math.floor(u));
+    const k = ease(Math.min(1, u - seg));
+    for (const name in legMove.from) {
+      const a = seg === 0 ? legMove.from[name] : legTarget(legMove.path[seg - 1], name);
+      const b = legTarget(legMove.path[seg], name);
+      if (a && b) bones[name].quaternion.slerpQuaternions(a, b, k);
+    }
+    // 끝나면 다리도 몸통처럼 목표를 따라가게 넘긴다(목표 묶음이 이미 끝 모양이라 이어진다)
+    if (u >= n) legMove = null;
+  };
+
   let lastStep = performance.now();
   renderer.setAnimationLoop((now: number) => {
     measureFps(now);
@@ -1039,6 +1091,7 @@ function createScene(
       }
       model.position.lerpVectors(tween.fromPos, tween.to.pos, k);
       lerpHands(tween.fromHands, tween.toHands, k, hands);
+      stepLegs(now);
       placeArms(model, arms, contact, hands);
       if (kl >= 1) tween = null;
     } else if (driveKind === "blend" && follow.ready && model) {
@@ -1047,7 +1100,12 @@ function createScene(
       const fl = reduceMotion ? 1 : followFactor(dt, FOLLOW_TAU_LAGGED);
       for (const name in rest) bones[name].quaternion.slerp(follow.q[name], LAGGED_BONES.has(name) ? fl : f);
       model.position.lerp(follow.pos, f);
-      lerpHands(hands, follow.hands, f, hands);
+      // 손 자리는 몸통보다 느리게 옮긴다. 팔은 이 자리에서 다시 구하므로 손이 천천히 가야 팔도 천천히 간다
+      lerpHands(hands, follow.hands, reduceMotion ? 1 : followFactor(dt, HAND_TAU), hands);
+      stepLegs(now);
+      placeArms(model, arms, contact, hands);
+    } else if (legMove && model) {
+      stepLegs(now);
       placeArms(model, arms, contact, hands);
     }
     if (camTween) {
@@ -1106,6 +1164,19 @@ function createScene(
       seated = s;
       applyBodyMode();
       applyGhost();
+    },
+    setLegCross(cross) {
+      if (cross === legCross) return;
+      const from = legCross;
+      legCross = cross;
+      baked = bakedByCross.get(cross)!;
+      if (!model) return;
+      // 지금 다리 회전에서 출발해 무릎을 든 자세를 거쳐 간다. 몸통과 손은 평소대로 새 목표를 따라간다
+      const snap: Record<string, THREE.Quaternion> = {};
+      for (const name in rest) if (isLegBone(name)) snap[name] = bones[name].quaternion.clone();
+      legMove = { from: snap, path: legPath(from, cross), t0: performance.now() };
+      if (driveKind === "blend") computeBlend();
+      else startTween(currentPosture);
     },
     setAvatarColor(hex) {
       bodyMat.color.setHex(hex);

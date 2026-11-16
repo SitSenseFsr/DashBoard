@@ -31,3 +31,6 @@ export const useAvatarColor = createStoredChoice<AvatarColor>(
   AVATAR_COLORS.map((c) => c.value),
   "silver",
 );
+
+/** 다리 꼬기(개발자 도구에서 고른다). 서버가 아직 알아내지 못하므로 시연용이다 */
+export const useLegCross = createStoredChoice<"none" | "right" | "left">("sitsense.legCross", ["none", "right", "left"], "none");
