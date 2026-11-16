@@ -2,7 +2,7 @@
 
 Next.js 웹 대시보드. 화면은 세 개다. 디자인 시안은 #29에 있다. 기록 화면은 아직 없다(#35).
 
-- `/` 실시간: 왼쪽 3D 착석 뷰(의자, 자세에 따라 움직이는 아바타, 좌판 압력 지도), 오른쪽 현재 자세·균형·압력 분포 패널과 접이식 개발자 도구, 아래 최근 60분 자세 기록
+- `/` 실시간: 왼쪽 3D 착석 뷰(의자, 자세에 따라 움직이는 아바타, 좌판 압력 지도), 오른쪽 현재 자세·균형·압력 분포 패널과 접이식 개발자 도구, 아래 최근 60분 착석 습관(이어 앉은 시간, 일어난 횟수, 자세 흐름, 리플레이)
 - `/calibration` 기준 자세: 지금 앉은 사람의 개인 Baseline 측정(30초 × 3회)과 결과·이력
 - `/settings` 설정: 프로필(사용자) 관리, 알림 시간·방식, 최근 알림
 
@@ -34,7 +34,7 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 | `src/app/` | 라우트. `/` 실시간, `/calibration` 기준 자세, `/settings` 설정 |
 | `src/features/shell/` | 공통 헤더(`AppHeader`), 프로필 메뉴(`ProfileMenu`), 알림 배너(`AlertToast`), 카드·버튼 |
 | `src/features/calibration/`, `src/features/settings/` | 기준 자세 화면, 설정 화면 |
-| `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), 손 자리에서 팔 각도를 구하는 `armIk.ts`, 자세 전환 중 움직임 `avatarMotion.ts`, 손 뚫림 보정 `handContact.ts`, `PosturePanel.tsx`·`SidePanels.tsx`는 오른쪽 패널, `DevToolsPanel.tsx`는 시연·시험용 조작을 모은 접이식 카드, `frameView.ts`는 20Hz frame을 표시용 값으로 바꾸는 훅, `TimelineCard.tsx`는 최근 60분 기록이다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
+| `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), 손 자리에서 팔 각도를 구하는 `armIk.ts`, 자세 전환 중 움직임 `avatarMotion.ts`, 손 뚫림 보정 `handContact.ts`, `PosturePanel.tsx`·`SidePanels.tsx`는 오른쪽 패널, `DevToolsPanel.tsx`는 시연·시험용 조작을 모은 접이식 카드, `frameView.ts`는 20Hz frame을 표시용 값으로 바꾸는 훅, `TimelineCard.tsx`·`SittingReport.tsx`는 최근 60분 착석 습관 카드다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
 | `src/api/generated/` | OpenAPI에서 생성한 타입(`schema.ts`). 손으로 고치지 않는다 |
 | `src/api/rest/` | REST 클라이언트(`createApi`)와 조회 훅(`useApi`, `useQuery`). 주소는 WebSocket 주소에서 만든다 |
 | `src/api/live/` | WebSocket 구독(`LiveProvider`, `useLiveSeconds`, `useLiveFrames`)과 브라우저 안 mock 생성기(`mock/`) |
@@ -98,6 +98,8 @@ npm run gen:api      # ../posture-server/contracts/openapi.json → src/api/gene
 - 드래그로 회전한다. 확대는 Ctrl/⌘ + 스크롤이다. 그냥 스크롤하면 페이지가 내려간다.
 - 서버에 지금 앉은 사람의 Baseline이 있으면, 실시간 모드의 아바타는 `TEMPLATES.P0` 대신 그 사람의 Baseline 센서 평균을 기준으로 변화량을 나눈다.
 - 서버를 `--source mock`으로 띄우면 개발자 도구 안에 "샘플 착석자 조작"이 보인다. 합성 착석자를 45초 기울이거나 잠깐 일으켜 알림과 Calibration을 시험한다.
+- **착석 습관 리포트**(#73, `SittingReport.tsx`, 계산은 `src/lib/sittingStats.ts`): 이번에 이어 앉은 시간을 30분 고리로 보이고 "몇 분 뒤에 한 번 일어나 보세요"라고 안내한다. 앉은 시간, 가장 길게 이어 앉은 시간(30분 넘은 횟수), 일어난 횟수(5초 넘게 자리를 비움), 자세를 바꾼 횟수(새 자세가 3초 넘게 이어짐), 바른 자세 비율(참고용), 자세 알림 수, 앉아 있던 시간의 자세 비율을 보인다. 근거가 가장 강한 앉은 시간과 끊어 앉기를 앞에 두고, 진단·위험 점수·교정이라는 말은 쓰지 않는다(생활 습관 안내).
+- **알림과 기록의 말**(#71, `src/lib/postureWords.ts`): 자세 코드(P0~P5)와 점수 대신 "앞으로 숙인 자세가 30초 넘게 이어지고 있어요", "뒤로 기댄 자세에서 오른쪽으로 기운 자세로 바뀌었어요"처럼 몸이 어떻게 됐는지와 해 볼 동작을 적는다. 알림 배너, 브라우저 알림, 부위 부담 로그, 설정의 최근 알림이 같은 말을 쓴다. 코드는 현재 자세 카드와 개발자 도구에만 남는다.
 - 최근 60분 기록은 서버 기록 API가 생기기 전까지 브라우저가 연결된 동안 받은 값으로 만든다(`timelineStore.ts`). 1초마다 자세, 알림, 압력 16개, 압력 중심, 균형을 남긴다.
 - 착석 리플레이: 기록 카드의 "착석 리플레이"로 이 60분을 30×, 60×, 120×로 다시 재생한다. 재생 중에는 아바타, 좌판 지도, 오른쪽 패널, 알림 카드가 그 시각의 값을 보인다. 띠를 누르거나 스크러버를 움직이면 그 시각으로 옮기고, "실시간으로"를 누르면 돌아온다. 날짜를 골라 하루·일주일을 재생하는 것은 서버 기록 API가 생긴 뒤에 한다.
 

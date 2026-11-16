@@ -1,9 +1,11 @@
 "use client";
 
 import type { MouseEvent } from "react";
-import { POSTURE_IDS, POSTURE_LABELS } from "@/api/live/types";
+import { POSTURE_IDS } from "@/api/live/types";
 import type { PostureBucket } from "@/lib/accumulate";
 import { AWAY_COLOR, AWAY_LABEL, formatClock, POSTURE_COLORS } from "@/lib/posture";
+import { POSTURE_WORDS } from "@/lib/postureWords";
+import { SittingReport } from "./SittingReport";
 import { TIMELINE_WINDOW_MS, type TimelineEntry } from "./timelineStore";
 
 export const REPLAY_SPEEDS = [30, 60, 120] as const;
@@ -35,8 +37,8 @@ function bucketColor(key: PostureBucket): string {
 
 function bucketLabel(key: PostureBucket): string {
   if (key === "away") return AWAY_LABEL;
-  if (key === "unclassified") return "분류 전";
-  return POSTURE_LABELS[key];
+  if (key === "unclassified") return "판단 전";
+  return POSTURE_WORDS[key].noun;
 }
 
 function formatDuration(sec: number): string {
@@ -46,7 +48,8 @@ function formatDuration(sec: number): string {
 }
 
 /**
- * 최근 60분 동안의 자세를 색 띠로 그리고, 알림이 나간 시점에 세로 표시를 한다.
+ * 최근 60분 착석 습관 카드. 위쪽은 착석 습관 리포트(SittingReport, #73)이고,
+ * 아래는 자세 흐름 띠(알림이 나간 시점에 세로 표시)와 착석 리플레이다.
  * 리플레이 중에는 재생 위치를 세로선으로 보이고, 띠를 누르면 그 시각으로 옮긴다.
  */
 export function TimelineCard({
@@ -66,21 +69,12 @@ export function TimelineCard({
   const segments: Array<{ key: PostureBucket; from: number; to: number }> = [];
   const alertMarks: number[] = [];
   let prevAlert = false;
-  let keep = 0;
-  let seated = 0;
-  let longest = { sec: 0, key: null as PostureBucket | null };
-  let run = { sec: 0, key: null as PostureBucket | null };
   for (const e of entries) {
     const last = segments[segments.length - 1];
     if (last && last.key === e.key && e.t - last.to <= 2000) last.to = e.t;
     else segments.push({ key: e.key, from: e.t - 1000, to: e.t });
     if (e.alert && !prevAlert) alertMarks.push(e.t);
     prevAlert = e.alert;
-    if (e.key !== "away") seated++;
-    if (e.key === "P0") keep++;
-    const deviating = e.key !== "away" && e.key !== "P0" && e.key !== "unclassified";
-    run = deviating ? { sec: run.key === e.key ? run.sec + 1 : 1, key: e.key } : { sec: 0, key: null };
-    if (run.sec > longest.sec) longest = { ...run };
   }
 
   return (
@@ -88,23 +82,15 @@ export function TimelineCard({
       aria-labelledby="h-timeline"
       className="flex flex-col gap-3.5 rounded-[18px] border border-card-border bg-surface p-5"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 id="h-timeline" className="text-[17px] font-semibold text-heading">
-            최근 60분 자세 기록
-          </h2>
-          <p className="text-[12px] text-muted">
-            세로 표시는 기준 자세 이탈로 알림이 나간 시점입니다. 이 브라우저가 연결된 동안의 기록입니다.
-          </p>
-        </div>
-        <dl className="flex flex-wrap gap-6">
-          <Stat label="기준 자세 유지" value={seated ? `${Math.round((keep / seated) * 100)}%` : "—"} />
-          <Stat label="이탈 알림" value={`${alertMarks.length}회`} />
-          <Stat
-            label="최장 이탈"
-            value={longest.key ? `${formatDuration(longest.sec)} ${longest.key}` : "—"}
-          />
-        </dl>
+      <h2 id="h-timeline" className="text-[17px] font-semibold text-heading">
+        최근 60분 착석 습관
+      </h2>
+
+      <SittingReport entries={entries} alerts={alertMarks.length} />
+
+      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2 border-t border-card-border pt-4">
+        <h3 className="text-[14px] font-semibold text-body">자세 흐름</h3>
+        <p className="text-[12px] text-muted">주황 세로선은 자세 알림이 나간 때입니다. 띠를 누르면 그때부터 다시 봅니다.</p>
       </div>
 
       <ReplayBar entries={entries} replay={replay} controls={controls} now={now} />
@@ -158,26 +144,16 @@ export function TimelineCard({
       <div className="flex flex-wrap gap-4 text-[12px] text-body">
         {POSTURE_IDS.map((id) => (
           <Key key={id} color={POSTURE_COLORS[id]}>
-            <b className="font-mono">{id}</b>
-            {POSTURE_LABELS[id]}
+            {POSTURE_WORDS[id].noun}
           </Key>
         ))}
-        <Key color={UNCLASSIFIED_COLOR}>분류 전</Key>
+        <Key color={UNCLASSIFIED_COLOR}>판단 전</Key>
         <Key color={AWAY_COLOR}>{AWAY_LABEL}</Key>
         <Key color="var(--color-warning)" bar>
-          알림 발송
+          자세 알림
         </Key>
       </div>
     </section>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-[12px] text-muted">{label}</dt>
-      <dd className="font-mono text-[20px] font-semibold text-heading">{value}</dd>
-    </div>
   );
 }
 
