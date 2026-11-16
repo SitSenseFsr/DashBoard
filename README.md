@@ -4,7 +4,7 @@
 
 SitSense 스마트 의자 프로젝트의 모노레포다. 의자 좌판과 등받이의 FSR 압력센서 22개로 착석 자세를 분류하고, 기준 자세에서 벗어난 상태가 일정 시간 이어지면 진동이나 웹 대시보드로 알린다.
 
-## 앱 네 개로 나뉜다
+## 앱 다섯 개로 나뉜다
 
 | 앱 | 하는 일 | 기술 |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ SitSense 스마트 의자 프로젝트의 모노레포다. 의자 좌판과 등�
 | [`apps/posture-server`](apps/posture-server/README.md) | 프레임 수신, 착석과 자세 판단, 지속시간과 알림, 저장, API 제공 | FastAPI, SQLite |
 | [`apps/dashboard`](apps/dashboard/README.md) | 실시간 상태와 기록 화면, Calibration, 설정 | Next.js |
 | [`apps/posture-eval`](apps/posture-eval/README.md) | 자세 분류 모델 학습과 평가 실험, 모델 아티팩트 생성 | Python, scikit-learn |
+| [`apps/pressure-map`](apps/pressure-map/README.md) | 좌판 센서 16개를 격자 압력 지도로 보간하는 시각화 실험 | Python, matplotlib, pykrige |
 
 각 앱의 책임 경계, 공개 인터페이스, 내부 폴더, 실행 방법은 앱 README에 있다.
 
