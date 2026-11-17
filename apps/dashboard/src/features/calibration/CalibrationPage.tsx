@@ -6,6 +6,7 @@ import type { CalibrationMessage, SensorGrid } from "@/api/live/types";
 import { useApi, useQuery, type Baseline, type Calibration } from "@/api/rest";
 import { HeatLegend, SeatHeatmap } from "@/components/charts";
 import { GhostButton, NeedServer, PrimaryButton, Section } from "@/features/shell/Section";
+import { PostureGuide } from "./PostureGuide";
 
 /** Baseline의 센서별 평균(센서 id → 값)을 SeatHeatmap이 받는 채널 순서 배열로 바꾼다 */
 export function baselineNorm(grid: SensorGrid, mean: Record<string, number>): number[] {
@@ -85,16 +86,7 @@ export function CalibrationPage() {
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[1_1_420px] flex-col gap-5">
-          <Section title="이렇게 앉아 주세요" aside="상세설계서 3.3.1">
-            <ol className="flex flex-col gap-2.5 text-[14px] text-body">
-              <Step n={1}>엉덩이와 허벅지가 좌판에 안정적으로 닿도록 깊숙이 앉습니다.</Step>
-              <Step n={2}>몸통을 좌우로 기울이지 않고 정면을 봅니다.</Step>
-              <Step n={3}>등을 등받이에 편하게 기댑니다.</Step>
-            </ol>
-            <p className="text-[13px] text-muted">
-              30초 동안 그대로 앉아 있고, 일어났다가 다시 앉기를 3번 합니다(총 약 2분). 도중에 일어나거나 많이 움직이면 그 회차만 다시 잽니다.
-            </p>
-          </Section>
+          <PostureGuide onStart={start} startLabel={active ? "다시 측정하기" : "측정 시작"} startDisabled={running} />
 
           <Section title="측정" aside={progress ? `#${progress.id}` : undefined}>
             {running && progress ? (
@@ -232,15 +224,6 @@ function MockHelpers({ state }: { state: CalibrationMessage["state"] }) {
     <GhostButton onClick={() => void api.mockStand(4)} title="샘플 센서의 합성 착석자가 4초 동안 일어납니다">
       {state === "waiting_stand" ? "샘플: 일어났다 앉기" : "샘플: 잠깐 일어나기"}
     </GhostButton>
-  );
-}
-
-function Step({ n, children }: { n: number; children: React.ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span className="flex size-6 flex-none items-center justify-center rounded-full bg-chip font-mono text-[12px] text-heading">{n}</span>
-      <span>{children}</span>
-    </li>
   );
 }
 
