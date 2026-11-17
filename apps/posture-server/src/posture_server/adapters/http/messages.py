@@ -40,6 +40,7 @@ def hello(
     baseline: dict[str, Any] | None = None,
     threshold_ms: int = ALERT_THRESHOLD_MS,
     alert_method: str = "dashboard",
+    confirm_pending: bool = False,
 ) -> dict[str, Any]:
     return {
         "type": "hello",
@@ -52,6 +53,7 @@ def hello(
         "alert": {"thresholdMs": threshold_ms, "method": alert_method},
         "user": user,
         "baseline": baseline,
+        "confirm": {"pending": confirm_pending},
     }
 
 

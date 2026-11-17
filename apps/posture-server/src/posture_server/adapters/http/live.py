@@ -140,6 +140,7 @@ class LiveHub:
             else {"id": baseline.baseline_id, "createdAt": iso(baseline.created_ms)},
             threshold_ms=m.threshold_ms if m is not None else messages.ALERT_THRESHOLD_MS,
             alert_method=m.alert_method if m is not None else "dashboard",
+            confirm_pending=m.pending if m is not None else False,
         )
 
     def broadcast_hello(self) -> None:

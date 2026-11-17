@@ -156,8 +156,8 @@
 
 | ID | 세부 기능 | 근거 | 담당 | 화면 | 인터페이스 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
-| U-1 | 사용자를 추가하고 이름을 바꾸고 목록을 본다 | 설계 5.1 User | 서버 | 설정 | `GET /api/users`, `POST /api/users`, `PATCH /api/users/{id}` | 없음. 지금은 `기본 사용자` 1명 |
-| U-2 | 지금 의자에 앉은 사용자를 정한다 | 설계 5.1 Session.user_id | 서버 | 사용자 선택 | `PUT /api/active-user`, `WS hello.user`(새 필드) | 없음. 열린 결정 1 |
+| U-1 | 사용자를 추가하고 이름을 바꾸고 목록을 본다 | 설계 5.1 User | 서버 | 설정 | `GET /api/users`, `POST /api/users`, `PATCH /api/users/{id}`, `DELETE /api/users/{id}`(기록까지 모두 삭제, 활성·마지막 프로필은 409) | 없음. 지금은 `기본 사용자` 1명 |
+| U-2 | 지금 의자에 앉은 사용자를 정한다 | 설계 5.1 Session.user_id | 서버 | 사용자 선택 | `PUT /api/active-user`, `POST /api/active-user/confirm`, `WS hello.user`, `WS hello.confirm`(새 필드) | 없음. 열린 결정 1 |
 
 ## 확장 기능
 
@@ -182,7 +182,9 @@
 | `GET /api/users` | U-1 | 사용자 목록 |
 | `POST /api/users` | U-1 | 사용자 추가 |
 | `PATCH /api/users/{id}` | U-1 | 이름 바꾸기 |
+| `DELETE /api/users/{id}` | U-1 | 프로필과 그 기록 삭제 |
 | `PUT /api/active-user` | U-2 | 지금 앉은 사용자 지정 |
+| `POST /api/active-user/confirm` | U-2 | 재착석 확인("맞아요") |
 | `GET /api/users/{id}/settings` | F7-1, F8-4 | Threshold, 알림 방식 |
 | `PATCH /api/users/{id}/settings` | F7-1, F8-4 | 설정 바꾸기 |
 | `POST /api/calibrations` | F3-2 | Calibration 시작 |

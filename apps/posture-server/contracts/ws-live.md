@@ -37,7 +37,8 @@
   "seated": { "totalMin": 0.6 },
   "alert": { "thresholdMs": 30000, "method": "dashboard" },
   "user": { "id": 1, "name": "기본 사용자" },
-  "baseline": { "id": 3, "createdAt": "2026-11-08T03:12:45.000Z" }
+  "baseline": { "id": 3, "createdAt": "2026-11-08T03:12:45.000Z" },
+  "confirm": { "pending": false }
 }
 ```
 
@@ -48,6 +49,7 @@
 - `alert.method`: 그 사용자의 알림 방식. `"dashboard"` 또는 `"vibration"`. 진동은 펌웨어 명령이 정해지기 전까지 실제로 보내지 않는다.
 - `user`: 지금 의자에 앉은 사용자(프로필). REST `PUT /api/active-user`로 바꾼다.
 - `baseline`: 그 사용자가 사용 중인 Baseline. 없으면 `null`이고, 이때 서버는 자세와 알림을 판단하지 않는다.
+- `confirm.pending`: 앉은 사람이 `user`가 맞는지 확인을 기다리는 중이면 `true`. 10분 넘게 비운 뒤 다시 앉았을 때와 서버를 켠 뒤 첫 착석에 켜진다. `true`인 동안 서버는 자세·알림을 판단하지 않고 세션과 1초 기록도 저장하지 않는다(`second.posture`와 `second.alert`는 `null`). REST `POST /api/active-user/confirm`(맞아요)이나 `PUT /api/active-user`(프로필 고르기), `POST /api/calibrations`가 `false`로 되돌린다. Calibration 중에는 켜지지 않는다. 필드를 더한 것이라 `serverVersion`은 그대로다.
 
 ### `status` — 상태가 바뀔 때와 5초마다
 
