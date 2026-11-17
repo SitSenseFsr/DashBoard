@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { useLiveSeconds } from "@/api/live";
 import { ProfileMenu } from "./ProfileMenu";
+import { SeatConfirmBanner } from "./SeatConfirmBanner";
 
 const NAV = [
   { href: "/", label: "실시간" },
@@ -15,6 +17,7 @@ const NAV = [
 export function AppHeader() {
   const pathname = usePathname();
   const { source, connection, hello, status } = useLiveSeconds();
+  const [profileOpen, setProfileOpen] = useState(false);
   const serial = status?.serial;
   const [dot, text] =
     source === "ws" && connection !== "open"
@@ -28,6 +31,7 @@ export function AppHeader() {
             : ["var(--color-muted)", "연결 확인 중"];
 
   return (
+    <>
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-5">
         <Link href="/" className="font-mono text-[13px] font-semibold tracking-[0.1em] text-heading">
@@ -55,9 +59,11 @@ export function AppHeader() {
           {text}
         </Chip>
         {source === "mock" ? <Chip>브라우저 샘플 데이터</Chip> : null}
-        <ProfileMenu />
+        <ProfileMenu open={profileOpen} onOpenChange={setProfileOpen} />
       </div>
     </header>
+    <SeatConfirmBanner onOther={() => setProfileOpen(true)} />
+    </>
   );
 }
 

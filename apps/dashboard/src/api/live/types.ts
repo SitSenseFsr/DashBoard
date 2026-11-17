@@ -52,6 +52,8 @@ export interface HelloMessage {
   user?: { id: number; name: string } | null;
   /** 그 사용자가 사용 중인 Baseline. null이면 서버가 자세와 알림을 판단하지 않는다 */
   baseline?: { id: number; createdAt: string } | null;
+  /** true면 앉은 사람이 `user`가 맞는지 확인을 기다리는 중이다. 이동안 서버는 판단도 기록도 하지 않는다. 예전 서버에는 없다 */
+  confirm?: { pending: boolean };
 }
 
 export type SerialState = "searching" | "connected" | "disconnected";

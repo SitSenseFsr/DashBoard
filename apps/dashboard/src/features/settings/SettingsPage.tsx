@@ -46,6 +46,8 @@ export function SettingsPage() {
                   active={u.id === activeId}
                   onPick={() => run(() => api.setActiveUser(u.id))}
                   onRename={(name) => run(() => api.renameUser(u.id, name))}
+                  deleteBlock={u.id === activeId ? "지금 쓰는 프로필은 지울 수 없습니다" : (users.data?.length ?? 0) <= 1 ? "마지막 프로필은 지울 수 없습니다" : null}
+                  onDelete={() => run(() => api.deleteUser(u.id))}
                 />
               ))}
             </ul>
@@ -81,7 +83,22 @@ export function SettingsPage() {
   );
 }
 
-function ProfileRow({ user, active, onPick, onRename }: { user: User; active: boolean; onPick: () => void; onRename: (name: string) => void }) {
+function ProfileRow({
+  user,
+  active,
+  onPick,
+  onRename,
+  deleteBlock,
+  onDelete,
+}: {
+  user: User;
+  active: boolean;
+  onPick: () => void;
+  onRename: (name: string) => void;
+  /** null이 아니면 삭제할 수 없는 이유 */
+  deleteBlock: string | null;
+  onDelete: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user.name);
   return (
@@ -111,6 +128,7 @@ function ProfileRow({ user, active, onPick, onRename }: { user: User; active: bo
           <div className="text-[12px] text-muted">
             {user.hasBaseline ? "기준 자세 있음" : "기준 자세 없음"} · 알림 {user.thresholdSec}초
           </div>
+          {deleteBlock ? <div className="text-[12px] text-muted">삭제 불가: {deleteBlock}</div> : null}
         </div>
       )}
       <div className="flex items-center gap-3 text-[12px]">
@@ -119,6 +137,17 @@ function ProfileRow({ user, active, onPick, onRename }: { user: User; active: bo
             이름 바꾸기
           </button>
         ) : null}
+        <button
+          type="button"
+          disabled={deleteBlock !== null}
+          title={deleteBlock ?? undefined}
+          onClick={() => {
+            if (window.confirm(`"${user.name}" 프로필을 삭제할까요?\n\n세션, 자세, 알림 기록까지 모두 삭제됩니다. 되돌릴 수 없습니다.`)) onDelete();
+          }}
+          className="text-danger disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          삭제
+        </button>
         {active ? (
           <span className="rounded-full bg-success-soft px-2.5 py-1 text-success">앉아 있음</span>
         ) : (

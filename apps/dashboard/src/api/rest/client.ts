@@ -58,7 +58,9 @@ export function createApi(base: string) {
     listUsers: () => request<User[]>(base, "GET", "/api/users"),
     createUser: (name: string) => request<User>(base, "POST", "/api/users", { name }),
     renameUser: (id: number, name: string) => request<User>(base, "PATCH", `/api/users/${id}`, { name }),
+    deleteUser: (id: number) => request<void>(base, "DELETE", `/api/users/${id}`),
     getActiveUser: () => request<User>(base, "GET", "/api/active-user"),
+    confirmActiveUser: () => request<User>(base, "POST", "/api/active-user/confirm"),
     setActiveUser: (userId: number) => request<User>(base, "PUT", "/api/active-user", { userId }),
     updateSettings: (id: number, patch: Partial<UserSettings>) =>
       request<UserSettings>(base, "PATCH", `/api/users/${id}/settings`, patch),
