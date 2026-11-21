@@ -12,6 +12,7 @@ import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLo
 import { ConnectionNotice } from "./ConnectionNotice";
 import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
 import { useFrameNorm } from "./frameView";
+import { POSTURE_WORDS } from "@/lib/postureWords";
 import { PosturePanel } from "./PosturePanel";
 import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
 import { BalancePanel, PressureMapPanel } from "./SidePanels";
@@ -309,8 +310,9 @@ export function LivePage() {
   }, [postureName]);
   const status = {
     caption: replayEntry ? "리플레이" : mode === "live" ? (fromServer ? "추정 자세" : "가까운 패턴") : mode === "manual" ? "가상 센서" : "자세 선택",
-    code: shownId ?? "—",
-    name: !view.seated ? "자리 비움" : shownId ? POSTURE_LABELS[shownId] : "분류 전",
+    // 처음 보는 사람도 알도록 자세 코드 대신 몸이 어떻게 됐는지 적는다(#71)
+    code: "",
+    name: !view.seated ? "자리 비움" : shownId ? POSTURE_WORDS[shownId].state : "분류 전",
     color: shownId ? POSTURE_COLORS[shownId] : "var(--color-muted)",
   };
 

@@ -201,7 +201,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
           className="pointer-events-auto flex items-center lg:hidden gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
         >
           <span className="size-2.5 rounded-full" style={{ background: status.color }} />
-          {status.caption} <b className="font-mono font-semibold text-heading">{status.code}</b>
+          {status.caption} {status.code ? <b className="font-mono font-semibold text-heading">{status.code}</b> : null}
           <strong className="text-[15px] text-heading">{status.name}</strong>
         </div>
         {/* 시점과 인체 표시는 아이콘 묶음 하나로 두고(이름은 툴팁), 부위 부담 보기만 글자 버튼으로 둔다 */}
