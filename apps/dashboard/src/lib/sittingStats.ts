@@ -15,7 +15,7 @@ export const BREAK_MIN_SEC = 5;
 /** 새 자세가 이 초 이상 이어져야 "자세를 바꿨다"로 센다. 잠깐 흔들린 것은 세지 않는다 */
 export const POSTURE_HOLD_SEC = 3;
 /** 기록 사이가 이만큼 비면(브라우저 연결 끊김 등) 이어 앉은 구간을 끊는다. 일어난 횟수에는 넣지 않는다 */
-const GAP_MS = 5000;
+export const GAP_MS = 5000;
 
 export interface SittingEntry {
   t: number;
