@@ -24,6 +24,7 @@ from posture_server.collect.protocol import (
 )
 from posture_server.collect.runner import Hooks, run_collection
 from posture_server.sensors.aggregate import SecondSummary, summarize_second
+from posture_server.sensors.dropout import DropoutFiller
 from posture_server.sensors.layout import DEFAULT_LAYOUT_PATH, SensorLayout, load_layout
 
 SECOND_GRACE_S = 0.05  # wait this long past a second boundary for late frames
@@ -90,12 +91,14 @@ def realtime_seconds(
     start = time.monotonic()
     wall_start_ms = int(time.time() * 1000)
     n = 0
+    # FSR 접촉 불량(0)을 빈 값으로 다루고 직전 유효값으로 채운다(#85)
+    dropouts = DropoutFiller(CHANNEL_COUNT)
     while True:
         n += 1
         end = start + n
         time.sleep(max(0.0, end + SECOND_GRACE_S - time.monotonic()))
         raws = buffer.take(end - 1.0, end)
-        summary = summarize_second(raws, layout.seat, CHANNEL_COUNT, total_min)
+        summary = summarize_second(raws, layout.seat, CHANNEL_COUNT, total_min, dropouts)
         yield wall_start_ms + n * 1000, summary
 
 

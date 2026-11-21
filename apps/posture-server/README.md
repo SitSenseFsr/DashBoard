@@ -9,6 +9,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 이 앱이 하는 일:
 
 - 프레임 수신과 검증, 1초 중앙값 집계, 0~1 정규화, 착석 판단.
+- FSR 접촉 불량 처리(`sensors/dropout.py`, #85): 다른 좌판 채널의 절반 이상이 눌려 있는데 한 채널만 정확히 0이면 접촉 불량으로 보고 중앙값에서 뺀다. 1초 동안 유효값이 절반에 못 미치면 그 채널을 `second.missing`에 적고, 직전 유효값을 최대 10초 이어 쓴 뒤 0으로 둔다. 모든 채널이 0인 빈 의자는 그대로다. `serve`와 `collect` 모두 적용된다.
 - Calibration(30초씩 3회)과 개인 Baseline 생성.
 - 압력 특징값 f1~f5와 Baseline 대비 변화량 계산, 입력 구성 A, B, C 생성.
 - 모델 추론, 최근 5회 다수결 안정화.
@@ -55,7 +56,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | --- | --- |
 | `contracts/` | 이 앱이 공개하는 형식의 명세 |
 | `seeds/` | SensorLayout 초기값. 센서 ID, 좌판 또는 등받이, 좌우, 전후, 좌표 |
-| `src/posture_server/sensors/` | 센서 ID, 프레임 타입, 1초 집계, 정규화, 착석 판단 |
+| `src/posture_server/sensors/` | 센서 ID, 프레임 타입, 1초 집계, 정규화, 착석 판단, 접촉 불량(0) 처리 |
 | `src/posture_server/baseline/` | Calibration 절차, 센서와 특징값의 평균과 표준편차, 활성 Baseline |
 | `src/posture_server/features/` | f1~f5, 변화량, 입력 구성 A, B, C |
 | `src/posture_server/posture/` | 자세 분류 체계, 모델 로드와 추론, 다수결 안정화 |

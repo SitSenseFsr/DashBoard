@@ -110,6 +110,8 @@ export interface SecondMessage {
   type: "second";
   t: number;
   frames: number;
+  /** 접촉 불량으로 값이 없던 채널 번호(contracts/ws-live.md). 브라우저 mock과 예전 서버는 보내지 않는다 */
+  missing?: number[];
   median: number[];
   norm: number[];
   total: number;
