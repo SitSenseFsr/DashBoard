@@ -21,7 +21,7 @@ export function AppHeader() {
     source === "ws" && connection !== "open"
       ? ["var(--color-warning)", "서버 연결 중"]
       : serial === "connected"
-        ? ["var(--color-success)", hello?.source === "mock" ? "샘플 센서 연결됨" : "ESP32 연결됨"]
+        ? ["var(--color-success)", hello?.source === "mock" ? "샘플 센서 연결됨" : hello?.source === "replay" ? "측정 파일 재생 중" : "ESP32 연결됨"]
         : serial === "searching"
           ? ["var(--color-warning)", "ESP32 찾는 중"]
           : serial === "disconnected"

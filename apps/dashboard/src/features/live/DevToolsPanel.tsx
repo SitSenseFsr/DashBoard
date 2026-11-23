@@ -5,7 +5,7 @@ import { POSTURE_IDS, type PostureId } from "@/api/live/types";
 import { POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
 import { createStoredChoice } from "@/lib/storedChoice";
 import { MockSitterControls } from "./BaselinePanels";
-import { QUALITY_MODES, useSceneQuality } from "./scene/quality";
+import { AVATAR_SOURCES, QUALITY_MODES, useAvatarSource, useSceneQuality } from "./scene/quality";
 
 export type ControlMode = "live" | "manual" | "pick";
 export interface Sliders {
@@ -44,6 +44,7 @@ export interface DevToolsPanelProps {
 export function DevToolsPanel(p: DevToolsPanelProps) {
   const [openState, setOpenState] = useDevToolsOpen();
   const [quality, setQuality] = useSceneQuality();
+  const [avatarSource, setAvatarSource] = useAvatarSource();
   const open = openState === "open";
   return (
     <section className="rounded-[18px] border border-dashed border-card-border bg-surface">
@@ -67,6 +68,13 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
           <div className="flex flex-col gap-3">
             <h3 className="text-[13px] font-semibold text-body">아바타 입력</h3>
             <Segmented label="아바타 입력" options={MODES} value={p.mode} onChange={p.onMode} />
+
+            {p.mode === "live" ? (
+              <>
+                <Segmented label="실시간에서 아바타가 따르는 것" options={AVATAR_SOURCES} value={avatarSource} onChange={setAvatarSource} />
+                <p className="text-[12px] text-muted">판단한 자세는 서버가 1초마다 정한 자세대로 움직입니다. 판단이 없으면 압력 패턴을 씁니다.</p>
+              </>
+            ) : null}
 
             {p.mode === "manual" ? (
               <>
@@ -122,7 +130,12 @@ function Segmented<T extends string>({ label, options, value, onChange }: {
   label: string; options: ReadonlyArray<{ value: T; label: string }>; value: T; onChange: (v: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-3 gap-1 rounded-[10px] border border-card-border bg-surface p-1">
+    <div
+      role="group"
+      aria-label={label}
+      className="grid gap-1 rounded-[10px] border border-card-border bg-surface p-1"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
       {options.map((o) => (
         <button
           key={o.value}

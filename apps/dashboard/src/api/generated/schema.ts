@@ -87,6 +87,7 @@ export interface paths {
         /**
          * Start Calibration
          * @description 지금 앉은 사용자(active user)의 Calibration을 시작한다.
+         *     mock 소스면 합성 착석자가 이때부터 거의 움직이지 않는다(기준 자세로 앉은 것처럼).
          */
         post: operations["start_calibration_api_calibrations_post"];
         delete?: never;
@@ -197,6 +198,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Models
+         * @description 자세를 판단할 분류기 목록. 규칙(`rules`)과 `--models-dir`에서 읽은 학습 모델.
+         */
+        get: operations["list_models_api_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/active-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Active Model
+         * @description 다음 1초부터 이 분류기로 판단한다. 다수결은 다시 모으고 `hello`를 다시 보낸다.
+         */
+        put: operations["set_active_model_api_active_model_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mock/stand": {
         parameters: {
             query?: never;
@@ -258,6 +299,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActiveModelIn */
+        ActiveModelIn: {
+            /** Modelid */
+            modelId: string;
+        };
         /** ActiveUserIn */
         ActiveUserIn: {
             /** Userid */
@@ -380,6 +426,35 @@ export interface components {
              * @default 6
              */
             seconds: number;
+        };
+        /** ModelOut */
+        ModelOut: {
+            /**
+             * Id
+             * @description `rules`(임시 규칙) 또는 모델 폴더 이름
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rules" | "sklearn";
+            /** Name */
+            name: string;
+            /** Inputconfig */
+            inputConfig: ("A" | "B" | "C") | null;
+            /** Nfeatures */
+            nFeatures: number | null;
+            /** Classes */
+            classes: string[];
+            /** Nsamples */
+            nSamples: number | null;
+            /** Trainedsubjects */
+            trainedSubjects: number | null;
+            /** Createdat */
+            createdAt: string | null;
+            /** Active */
+            active: boolean;
         };
         /** SettingsOut */
         SettingsOut: {
@@ -1193,6 +1268,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertOut"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_api_models_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelOut"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    set_active_model_api_active_model_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiveModelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelOut"];
                 };
             };
             /** @description Bad Request */

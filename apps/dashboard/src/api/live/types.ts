@@ -42,7 +42,8 @@ export interface SensorLayout {
 export interface HelloMessage {
   type: "hello";
   serverVersion: string;
-  source: "serial" | "mock";
+  /** "replay"는 측정 CSV 재생. 참가자가 바뀔 때마다 user.name과 baseline이 그 참가자의 것으로 바뀐다 */
+  source: "serial" | "mock" | "replay";
   channelCount: number;
   frameHz: number;
   layout: SensorLayout;
@@ -52,6 +53,36 @@ export interface HelloMessage {
   user?: { id: number; name: string } | null;
   /** 그 사용자가 사용 중인 Baseline. null이면 서버가 자세와 알림을 판단하지 않는다 */
   baseline?: { id: number; createdAt: string } | null;
+  /** 지금 자세를 판단하는 분류기. 브라우저 mock과 예전 서버에는 없다 */
+  model?: ModelSummary | null;
+}
+
+/** 자세 분류기. id가 "rules"면 임시 규칙, 그 밖에는 서버가 읽은 학습 모델 */
+export interface ModelSummary {
+  id: string;
+  kind: "rules" | "sklearn";
+  /** "rules", "random_forest", "svm" ... */
+  name: string;
+  inputConfig: "A" | "B" | "C" | null;
+  nFeatures: number | null;
+  classes: string[];
+  nSamples: number | null;
+  trainedSubjects: number | null;
+  createdAt: string | null;
+}
+
+/** 그 1초에 대한 분류기의 판단 그대로(다수결 전). posture는 이 판단 5개의 다수결이다 */
+export interface Inference {
+  modelId: string;
+  prediction: PostureId;
+  /** 자세별 확률. 그 모델이 학습한 자세만 있다. 규칙은 null */
+  proba: Partial<Record<PostureId, number>> | null;
+}
+
+/** 측정 CSV 재생일 때 그 1초에 재생한 참가자와 측정할 때 붙인 자세(정답). 참가자 사이 빈 의자면 posture가 null */
+export interface ReplayNote {
+  participant: string;
+  posture: PostureId | null;
 }
 
 export type SerialState = "searching" | "connected" | "disconnected";
@@ -122,6 +153,10 @@ export interface SecondMessage {
   posture: PostureResult | null;
   /** 알림 판단이 생기기 전까지 null */
   alert: AlertState | null;
+  /** 판단하지 않은 초(미착석, Baseline 없음)와 예전 서버에서는 없거나 null */
+  inference?: Inference | null;
+  /** 측정 CSV 재생이 아니면 없거나 null */
+  replay?: ReplayNote | null;
 }
 
 export type CalibrationState = "waiting_seat" | "measuring" | "waiting_stand" | "done" | "cancelled";

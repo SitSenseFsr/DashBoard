@@ -13,7 +13,10 @@ import { ConnectionNotice } from "./ConnectionNotice";
 import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
 import { useFrameNorm } from "./frameView";
 import { POSTURE_WORDS } from "@/lib/postureWords";
+import { ModelPicker, modelLabel } from "./ModelPicker";
 import { PosturePanel } from "./PosturePanel";
+import { useReplayScore } from "./replayScore";
+import { useAvatarSource } from "./scene/quality";
 import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
 import { BalancePanel, PressureMapPanel } from "./SidePanels";
 import { type ReplayControls, type ReplayState, TimelineCard } from "./TimelineCard";
@@ -120,6 +123,8 @@ export function LivePage() {
   );
 
   const [mode, setMode] = useState<ControlMode>("live");
+  const [avatarSource] = useAvatarSource();
+  const replayScore = useReplayScore(lastSecond);
   const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0 });
   const [auto, setAuto] = useState(false);
   const [pickId, setPickId] = useState<PostureId>("P0");
@@ -264,14 +269,18 @@ export function LivePage() {
   const sim = useMemo(() => (view.seated ? similarity(view.values) : null), [view]);
   // 실시간 모드(리플레이 아님)에서만 좌판 지도와 아바타를 20Hz frame으로 그린다
   const frameDisplay = mode === "live" && !replayEntry;
+  const liveNow = frameDisplay;
   const drive = useMemo<AvatarDrive>(
     () =>
       mode === "pick"
         ? { kind: "pose", id: pickId }
-        : view.seated
-          ? { kind: "blend", weights: decompose(view.values, mode === "live" && blendBase ? blendBase : undefined) }
-          : { kind: "pose", id: "P0" },
-    [mode, pickId, view, blendBase],
+        : !view.seated
+          ? { kind: "pose", id: "P0" }
+          : mode === "live" && avatarSource === "posture" && view.serverPosture
+            ? // 서버가 판단한 자세대로 움직인다(개발자 도구에서 고른다). 판단이 없으면 아래 압력 패턴으로 돌아간다
+              { kind: "pose", id: view.serverPosture }
+            : { kind: "blend", weights: decompose(view.values, mode === "live" && blendBase ? blendBase : undefined) },
+    [mode, pickId, view, blendBase, avatarSource],
   );
 
   // 보여 줄 자세: 서버가 판단한 자세 → 없으면 가장 가까운 패턴(실시간·직접 조작) → 고른 자세
@@ -294,7 +303,7 @@ export function LivePage() {
     mode === "live" ? (
       <>
         지속 <b className="font-mono font-medium text-heading">{formatClock(durMs)}</b>
-        {view.seated ? (fromServer ? " · 서버 판단(1초 단위)" : " · 가까운 패턴") : null}
+        {view.seated ? (fromServer ? ` · ${modelLabel(hello?.model) ?? "서버"} 판단(1초 단위)` : " · 가까운 패턴") : null}
       </>
     ) : mode === "manual" ? (
       <>
@@ -340,7 +349,18 @@ export function LivePage() {
           </div>
         </div>
         <aside className="flex min-w-0 flex-col gap-4 lg:w-[340px] lg:flex-none">
-          <PosturePanel mode={mode} shownId={shownId} title={title} meta={meta} similarity={sim} />
+          <PosturePanel
+            mode={mode}
+            shownId={shownId}
+            title={title}
+            meta={meta}
+            similarity={sim}
+            headerRight={mode === "live" ? <ModelPicker /> : null}
+            inference={liveNow ? (lastSecond?.inference ?? null) : null}
+            modelName={modelLabel(hello?.model)}
+            replay={liveNow ? (lastSecond?.replay ?? null) : null}
+            replayScore={liveNow ? replayScore : null}
+          />
           {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
           <BalancePanel balance={view.balance} />
           <LivePressureMap
