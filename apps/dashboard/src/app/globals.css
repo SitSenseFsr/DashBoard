@@ -92,14 +92,12 @@ body {
 .guide-fig .g-head { transform-origin: 110px 88px; }
 .guide-fig .g-shin { transform-origin: 196px 190px; }
 .guide-fig .align-line { transform-origin: 110px 206px; }
-.guide-fig .contact,
 .guide-fig .knee,
 .guide-fig .align,
 .guide-fig .ar { opacity: 0; }
 .guide-fig.s1 .g-person { animation: guide-slide 3.2s ease-in-out infinite; }
 .guide-fig.s1 .ar1 { animation: guide-arrow 3.2s ease-in-out infinite; }
 .guide-fig.s2 .g-upper { animation: guide-lean 3.2s ease-in-out infinite; }
-.guide-fig.s2 .contact { animation: guide-contact 3.2s ease-in-out infinite; }
 .guide-fig.s2 .ar2 { animation: guide-arrow 3.2s ease-in-out infinite; }
 .guide-fig.s3 .g-shin { animation: guide-feet 3.2s ease-in-out infinite; }
 .guide-fig.s3 .knee { animation: guide-show 3.2s ease-in-out infinite; }
@@ -113,13 +111,11 @@ body {
 @keyframes guide-feet { 0%, 12% { transform: rotate(28deg); } 55%, 100% { transform: rotate(0deg); } }
 @keyframes guide-head { 0%, 12% { transform: rotate(18deg); } 55%, 100% { transform: rotate(0deg); } }
 @keyframes guide-arrow { 0% { opacity: 0; } 10%, 45% { opacity: 1; } 60%, 100% { opacity: 0; } }
-@keyframes guide-contact { 0%, 50% { opacity: 0; } 62%, 88% { opacity: 0.85; } 100% { opacity: 0; } }
 @keyframes guide-show { 0%, 50% { opacity: 0; } 65%, 92% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes guide-draw { 0%, 50% { transform: scaleY(0); } 75%, 100% { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) {
   .guide-fig * { animation: none !important; }
   /* 움직임이 없어도 단계의 핵심 표시는 보이게 한다 */
-  .guide-fig.s2 .contact,
   .guide-fig.s3 .knee,
   .guide-fig.s4 .align { opacity: 1; }
 }

@@ -3,10 +3,14 @@
 import { useState } from "react";
 import { PrimaryButton, Section } from "@/features/shell/Section";
 
-/** 단계 문구는 나중에 바뀔 수 있으니 한 곳에 모은다. cls는 globals.css의 .guide-fig 애니메이션 단계 */
+/**
+ * 단계 문구는 나중에 바뀔 수 있으니 한 곳에 모은다. cls는 globals.css의 .guide-fig 애니메이션 단계.
+ * 지금은 좌판 센서만 있고 등받이 센서가 없다. 등받이에 기대면 그만큼 무게가 좌판에서 빠져 기준이 흔들리므로,
+ * 기대는 동작을 안내하지 않고 허리를 세워 앉는 자세를 기준으로 삼는다. 등받이 센서가 연결되면 2단계를 다시 정한다.
+ */
 const STEPS = [
-  { cls: "s1", title: "엉덩이를 의자 깊숙이 넣어 주세요", desc: "엉덩이가 등받이에 닿을 때까지 뒤로 밀어 앉아 주세요.", label: "엉덩이를 좌판 안쪽으로 밀어 앉는 모습" },
-  { cls: "s2", title: "등을 등받이에 붙여 주세요", desc: "허리를 곧게 펴고 등 전체를 등받이에 가볍게 기대 주세요.", label: "상체를 세워 등받이에 기대는 모습" },
+  { cls: "s1", title: "엉덩이를 의자 안쪽까지 넣어 주세요", desc: "좌판 뒤쪽까지 들어가 양쪽 엉덩이가 고르게 닿게 앉아 주세요.", label: "엉덩이를 좌판 안쪽으로 밀어 앉는 모습" },
+  { cls: "s2", title: "허리를 곧게 세워 주세요", desc: "등받이에 기대지 않고 허리를 펴서 상체를 세워 주세요. 지금은 좌판 센서로만 재기 때문에 기대면 무게가 빠져요.", label: "등받이에 기대지 않고 허리를 펴 상체를 세우는 모습" },
   { cls: "s3", title: "발바닥은 바닥에, 무릎은 90°", desc: "두 발을 바닥에 평평하게 두고 무릎이 직각이 되도록 해 주세요. 다리를 꼬지 않습니다.", label: "발을 바닥에 내려 무릎을 직각으로 맞추는 모습" },
   { cls: "s4", title: "어깨 힘을 빼고 정면을 봐 주세요", desc: "턱을 살짝 당겨 귀, 어깨, 골반이 일직선이 되게 해 주세요.", label: "고개를 들어 귀, 어깨, 골반을 일직선으로 맞추는 모습" },
 ] as const;
@@ -72,14 +76,16 @@ function Arrow({ cls, d }: { cls: string; d: string }) {
   return <path className={`ar ${cls}`} d={d} fill="none" stroke={BLUE} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />;
 }
 
-/** 의자와 앉은 사람의 옆모습(왼쪽이 등받이). 움직임은 globals.css의 .guide-fig 클래스가 맡는다 */
+/**
+ * 의자와 앉은 사람의 옆모습(왼쪽이 등받이). 움직임은 globals.css의 .guide-fig 클래스가 맡는다.
+ * 등받이는 등에서 조금 떨어뜨려 그린다. 기대지 않는 자세가 기준이기 때문이다.
+ */
 function Figure({ cls, label }: { cls: string; label: string }) {
   return (
     <svg viewBox="0 0 320 320" width="280" height="280" className={`guide-fig ${cls}`} role="img" aria-label={label}>
       <line x1="20" y1="290" x2="300" y2="290" stroke={CHAIR_DARK} strokeWidth="2" strokeLinecap="round" />
-      <rect x="80" y="62" width="14" height="134" rx="7" fill={CHAIR} />
-      <rect className="contact" x="80" y="96" width="14" height="100" rx="7" fill={BLUE} />
-      <rect x="84" y="200" width="140" height="14" rx="7" fill={CHAIR} />
+      <rect x="66" y="62" width="14" height="134" rx="7" fill={CHAIR} />
+      <rect x="70" y="200" width="154" height="14" rx="7" fill={CHAIR} />
       <rect x="150" y="214" width="10" height="52" fill={CHAIR_DARK} />
       <line x1="118" y1="270" x2="182" y2="270" stroke={CHAIR_DARK} strokeWidth="8" strokeLinecap="round" />
       <circle cx="120" cy="281" r="6" fill={CHAIR_DARK} />
@@ -116,7 +122,7 @@ function Figure({ cls, label }: { cls: string; label: string }) {
         ))}
       </g>
       <Arrow cls="ar1" d="M214 164 L158 164 M168 155 L158 164 L168 173" />
-      <Arrow cls="ar2" d="M180 122 L144 122 M154 113 L144 122 L154 131" />
+      <Arrow cls="ar2" d="M146 152 L146 104 M137 114 L146 104 L155 114" />
       <Arrow cls="ar3" d="M244 226 L244 266 M235 257 L244 266 L253 257" />
       <Arrow cls="ar4" d="M150 98 Q168 80 154 58 M147 64 L154 58 L162 63" />
     </svg>

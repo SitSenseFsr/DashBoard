@@ -1,19 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
-import type { CalibrationMessage, SensorGrid } from "@/api/live/types";
+import { useLiveSeconds } from "@/api/live";
+import type { CalibrationMessage } from "@/api/live/types";
 import { useApi, useQuery, type Baseline, type Calibration } from "@/api/rest";
-import { HeatLegend, SeatHeatmap } from "@/components/charts";
 import { GhostButton, NeedServer, PrimaryButton, Section } from "@/features/shell/Section";
 import { PostureGuide } from "./PostureGuide";
-
-/** Baseline의 센서별 평균(센서 id → 값)을 SeatHeatmap이 받는 채널 순서 배열로 바꾼다 */
-export function baselineNorm(grid: SensorGrid, mean: Record<string, number>): number[] {
-  const out: number[] = [];
-  for (const s of grid.sensors) if (s.channel !== null) out[s.channel] = mean[s.id] ?? 0;
-  return out;
-}
 
 const fmtTime = (iso: string) =>
   new Date(iso).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -28,7 +20,6 @@ type Progress = Pick<
 export function CalibrationPage() {
   const { api, switchToServer } = useApi();
   const { hello, calibration: live } = useLiveSeconds();
-  const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
   const user = hello?.user ?? null;
   const [started, setStarted] = useState<Calibration | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -117,17 +108,14 @@ export function CalibrationPage() {
         <div className="flex min-w-0 flex-[1_1_360px] flex-col gap-5">
           <Section title="지금 쓰는 기준" aside={active ? fmtTime(active.createdAt) : "없음"}>
             {active ? (
-              <>
-                <SeatHeatmap grid={grid} norm={baselineNorm(grid, active.sensorMean)} mode="interp" cop={{ x: active.copXMean, y: active.copYMean }} />
-                <HeatLegend />
-                <dl className="grid grid-cols-3 gap-2 text-center">
-                  <Stat label="좌우 균형 f1" value={signed(active.lrMean)} sub={`±${active.lrStd.toFixed(3)}`} />
-                  <Stat label="앞뒤 균형 f2" value={signed(active.fbMean)} sub={`±${active.fbStd.toFixed(3)}`} />
-                  <Stat label="압력 중심" value={`${signed(active.copXMean)}, ${signed(active.copYMean)}`} sub="x, y" />
-                </dl>
-              </>
+              // 압력 지도는 실시간 화면에서 본다. 여기서는 기준이 언제 것인지와 균형 값만 보인다
+              <dl className="grid grid-cols-3 gap-2 text-center">
+                <Stat label="좌우 균형 f1" value={signed(active.lrMean)} sub={`±${active.lrStd.toFixed(3)}`} />
+                <Stat label="앞뒤 균형 f2" value={signed(active.fbMean)} sub={`±${active.fbStd.toFixed(3)}`} />
+                <Stat label="압력 중심" value={`${signed(active.copXMean)}, ${signed(active.copYMean)}`} sub="x, y" />
+              </dl>
             ) : (
-              <p className="text-[13px] text-muted">측정을 마치면 평소 앉은 압력 분포가 여기에 나옵니다.</p>
+              <p className="text-[13px] text-muted">측정을 마치면 기준의 좌우·앞뒤 균형 값이 여기에 나옵니다.</p>
             )}
           </Section>
 
