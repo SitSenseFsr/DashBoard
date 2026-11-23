@@ -22,7 +22,8 @@ export interface DeskMaterials {
 /**
  * 아바타 앞에 놓는 책상을 코드로 만든다(의자와 같은 방식, 외부 모델 파일 없음).
  * 상판은 유리다. 불투명하면 정면·기본 시점에서 좌판의 압력 지도와 다리를 가린다.
- * 상판 위에는 낮은 물건(키보드, 컵)만 둔다. 모니터처럼 높은 물건은 정면에서 아바타를 가려서 두지 않는다.
+ * 상판 위에는 키보드, 컵, 모니터를 둔다. 모니터는 카메라가 정면으로 오면 아바타를 가리므로
+ * 그때만 비쳐 보이게 한다(`updateDesk`).
  */
 export function buildDesk(mats: DeskMaterials): THREE.Group {
   const desk = new THREE.Group();
@@ -83,5 +84,65 @@ export function buildDesk(mats: DeskMaterials): THREE.Group {
     m.castShadow = m.receiveShadow = true;
     desk.add(m);
   }
+  desk.add(buildMonitor(mats));
   return desk;
+}
+
+/** 모니터 치수(미터). 화면은 사람 쪽(−z)을 본다 */
+const MONITOR = { w: 0.52, h: 0.31, t: 0.018, lift: 0.1, z: DESK.near + DESK.d - 0.13 } as const;
+/** 카메라가 정면에서 이 각도(rad)보다 옆으로 돌면 모니터가 비치지 않고, FADE_FROM 안쪽이면 가장 많이 비친다 */
+const FADE_TO = 0.5;
+const FADE_FROM = 0.16;
+const FADE_MIN_OPACITY = 0.16;
+
+function buildMonitor(mats: DeskMaterials): THREE.Group {
+  const monitor = new THREE.Group();
+  monitor.name = "monitor";
+  // 비치게 할 재질은 책상의 다른 부품과 나눠 쓰지 않는다(투명도를 따로 바꾼다)
+  const shell = new THREE.MeshStandardMaterial({ color: 0x15181c, metalness: 0.5, roughness: 0.45, transparent: true });
+  const screen = new THREE.MeshStandardMaterial({
+    color: 0x0c1418,
+    emissive: 0x2f8fa8,
+    emissiveIntensity: 0.35,
+    roughness: 0.3,
+    transparent: true,
+  });
+  const centerY = DESK.top + MONITOR.lift + MONITOR.h / 2;
+  const panel = new THREE.Mesh(new RoundedBoxGeometry(MONITOR.w, MONITOR.h, MONITOR.t, 3, 0.006), shell);
+  panel.position.set(0, centerY, MONITOR.z);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(MONITOR.w - 0.024, MONITOR.h - 0.024), screen);
+  face.position.set(0, centerY, MONITOR.z - MONITOR.t / 2 - 0.0008);
+  face.rotation.y = Math.PI; // 화면은 사람 쪽을 본다
+  const neck = new THREE.Mesh(new RoundedBoxGeometry(0.034, MONITOR.lift + MONITOR.h * 0.45, 0.018, 2, 0.005), shell);
+  neck.position.set(0, DESK.top + (MONITOR.lift + MONITOR.h * 0.45) / 2, MONITOR.z + 0.022);
+  const base = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.01, 0.13, 2, 0.004), mats.frame);
+  base.position.set(0, DESK.top + 0.005, MONITOR.z + 0.01);
+  for (const m of [panel, neck, base]) m.castShadow = m.receiveShadow = true;
+  monitor.add(panel, face, neck, base);
+  monitor.renderOrder = 3;
+  monitor.userData.fade = [shell, screen];
+  monitor.userData.solid = [panel, neck];
+  return monitor;
+}
+
+/**
+ * 매 프레임 부른다. 카메라가 아바타의 정면(+z 쪽 한가운데)에 가까우면 모니터를 비치게 해서 아바타가 가려지지 않게 한다.
+ * 기본·측면·위 시점에서는 모니터가 아바타를 가리지 않으므로 불투명하다.
+ */
+export function updateDesk(desk: THREE.Group, camera: THREE.Camera): void {
+  const monitor = desk.getObjectByName("monitor");
+  if (!monitor) return;
+  const { x, z } = camera.position;
+  const angle = Math.abs(Math.atan2(x, z)); // 0이면 정면
+  const k = Math.min(1, Math.max(0, (angle - FADE_FROM) / (FADE_TO - FADE_FROM)));
+  const opacity = FADE_MIN_OPACITY + (1 - FADE_MIN_OPACITY) * k * k * (3 - 2 * k);
+  if (monitor.userData.opacity === opacity) return;
+  monitor.userData.opacity = opacity;
+  const see = opacity < 0.98;
+  for (const m of monitor.userData.fade as THREE.MeshStandardMaterial[]) {
+    m.opacity = opacity;
+    m.depthWrite = !see;
+  }
+  // 비칠 때는 그림자도 옅어 보이도록 드리우지 않는다
+  for (const m of monitor.userData.solid as THREE.Mesh[]) m.castShadow = !see;
 }

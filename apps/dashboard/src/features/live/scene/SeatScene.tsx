@@ -37,7 +37,7 @@ import {
   placeArms,
   type Hands,
 } from "./avatarMotion";
-import { buildDesk } from "./desk";
+import { buildDesk, updateDesk } from "./desk";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
 import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useDesk, useSceneQuality, type SceneQuality } from "./quality";
 
@@ -570,7 +570,8 @@ function createScene(
     solid(leg);
   }
 
-  // 책상: 아바타 앞(+z)에 놓는다. 상판이 유리라 좌판 압력 지도와 다리가 비쳐 보인다
+  // 책상: 아바타 앞(+z)에 놓는다. 상판이 유리라 좌판 압력 지도와 다리가 비쳐 보이고,
+  // 모니터는 카메라가 정면으로 올 때만 비친다(렌더 루프의 updateDesk)
   const desk = buildDesk({ frame: alloyMat, dark: darkMetal, glow: glowMat });
   scene.add(desk);
 
@@ -1080,6 +1081,7 @@ function createScene(
     copMarker.position.y = COP_Y - depthAt(copMarker.position.x, copMarker.position.z);
     stepRisk(now);
     controls.update();
+    if (desk.visible) updateDesk(desk, camera);
     renderer.render(scene, camera);
   });
 
