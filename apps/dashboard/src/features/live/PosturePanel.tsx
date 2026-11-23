@@ -25,6 +25,8 @@ export interface PosturePanelProps {
   /** 측정 파일 재생 중일 때 그 1초의 참가자와 정답 자세 */
   replay?: ReplayNote | null;
   replayScore?: ReplayScore | null;
+  /** 아바타가 압력 패턴 대신 서버가 확정한 자세를 따르는 중인지(설명 문장을 맞춘다) */
+  avatarFollowsPosture?: boolean;
 }
 
 const MODE_BADGE: Record<ControlMode, string | null> = { live: null, manual: "가상 센서", pick: "자세 선택" };
@@ -106,8 +108,8 @@ export function PosturePanel(p: PosturePanelProps) {
             {p.mode === "pick"
               ? "고른 자세의 예시 압력값으로 화면을 그립니다. 실제 센서 값이 아닙니다."
               : proba
-                ? "확률은 고른 모델이 방금 1초의 센서 값을 보고 낸 값입니다. 화면의 자세는 최근 판단 5개 중 가장 많은 것이라 확률보다 조금 늦게 바뀝니다."
-                : "아바타는 기준 자세 대비 압력 변화를 자세별 변화 패턴으로 나눈 비율만큼 섞여 움직입니다. 유사도는 자세별 예시 압력과의 거리이고, 자세 분류 모델의 확률이 아닙니다."}
+                ? `확률은 고른 모델이 방금 1초의 센서 값을 보고 낸 값입니다. 화면의 자세는 최근 판단 5개 중 가장 많은 것이라 확률보다 조금 늦게 바뀝니다.${p.avatarFollowsPosture ? " 아바타는 그 자세대로 움직입니다." : " 아바타는 압력 패턴으로 움직입니다."}`
+                : `${p.avatarFollowsPosture && p.mode === "live" ? "아바타는 서버가 확정한 자세대로 움직입니다." : "아바타는 기준 자세 대비 압력 변화를 자세별 변화 패턴으로 나눈 비율만큼 섞여 움직입니다."} 유사도는 자세별 예시 압력과의 거리이고, 자세 분류 모델의 확률이 아닙니다.`}
             {p.mode === "manual" ? " 슬라이더가 만든 가상 센서값 16개로 그립니다." : ""}
             {p.shownId ? ` 자세 코드: ${p.shownId}.` : ""}
           </p>

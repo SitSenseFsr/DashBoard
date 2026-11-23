@@ -72,7 +72,7 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
             {p.mode === "live" ? (
               <>
                 <Segmented label="실시간에서 아바타가 따르는 것" options={AVATAR_SOURCES} value={avatarSource} onChange={setAvatarSource} />
-                <p className="text-[12px] text-muted">판단한 자세는 서버가 1초마다 정한 자세대로 움직입니다. 판단이 없으면 압력 패턴을 씁니다.</p>
+                <p className="text-[12px] text-muted">자동은 학습 모델이 판단할 때 그 자세대로, 그 밖에는 압력 패턴으로 움직입니다. 판단이 없으면 늘 압력 패턴을 씁니다.</p>
               </>
             ) : null}
 

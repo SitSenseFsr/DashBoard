@@ -11,15 +11,22 @@ export type SceneQuality = (typeof QUALITY_MODES)[number]["value"];
 export const useSceneQuality = createStoredChoice<SceneQuality>("sitsense.sceneQuality", ["auto", "high", "light"], "auto");
 
 /**
- * 실시간 모드에서 아바타가 따르는 것. "pressure"는 압력 패턴을 섞은 자세(기본),
- * "posture"는 서버가 1초마다 판단한 자세다. 판단이 없으면 압력 패턴을 쓴다. 고르는 곳은 개발자 도구
+ * 실시간 모드에서 아바타가 따르는 것. "pressure"는 압력 패턴을 섞은 자세, "posture"는 서버가 확정한 자세다.
+ * "auto"(기본)는 서버가 학습 모델로 판단할 때만 그 자세를 따르고, 규칙으로 판단하거나 판단이 없으면 압력 패턴을 쓴다.
+ * 고르는 곳은 개발자 도구
  */
 export const AVATAR_SOURCES = [
+  { value: "auto", label: "자동" },
   { value: "pressure", label: "압력 패턴" },
   { value: "posture", label: "판단한 자세" },
 ] as const;
 export type AvatarSource = (typeof AVATAR_SOURCES)[number]["value"];
-export const useAvatarSource = createStoredChoice<AvatarSource>("sitsense.avatarSource", ["pressure", "posture"], "pressure");
+export const useAvatarSource = createStoredChoice<AvatarSource>("sitsense.avatarSource", ["auto", "pressure", "posture"], "auto");
+
+/** 지금 아바타가 서버가 확정한 자세를 따라야 하는지 */
+export function followsPosture(source: AvatarSource, modelKind: "rules" | "sklearn" | undefined): boolean {
+  return source === "posture" || (source === "auto" && modelKind === "sklearn");
+}
 
 /** 기준 자세 잔상(파란 반투명 인형)을 켤지. 3D 착석 뷰 위쪽 버튼으로 바꾸고 브라우저에 저장한다 */
 export const useBaselineGhost = createStoredChoice<"on" | "off">("sitsense.baselineGhost", ["on", "off"], "off");

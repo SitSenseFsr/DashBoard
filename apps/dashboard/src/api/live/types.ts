@@ -69,6 +69,17 @@ export interface ModelSummary {
   nSamples: number | null;
   trainedSubjects: number | null;
   createdAt: string | null;
+  /** 학습에서 뺀 측정 참가자로 낸 성적. 기록이 없으면 null */
+  evaluation?: ModelEvaluation | null;
+}
+
+export interface ModelEvaluation {
+  accuracy: number;
+  macroF1: number;
+  nSamples: number;
+  testSubjects: number;
+  /** 자세 id별 재현율 */
+  recall: Record<string, number>;
 }
 
 /** 그 1초에 대한 분류기의 판단 그대로(다수결 전). posture는 이 판단 5개의 다수결이다 */

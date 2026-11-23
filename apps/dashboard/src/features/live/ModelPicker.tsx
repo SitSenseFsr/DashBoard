@@ -3,29 +3,20 @@
 import { Check, ChevronDown, Cpu } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLiveSeconds } from "@/api/live";
-import { type ModelRecord, useApi, useQuery } from "@/api/rest";
+import { useApi, useQuery } from "@/api/rest";
 
-/** 모델 이름(서버의 meta.json `model`)을 화면에 보일 이름과 한 줄 설명으로 바꾼다 */
-const MODEL_WORDS: Record<string, { label: string; hint: string }> = {
-  rules: { label: "기본 규칙", hint: "기준 자세와 좌우·앞뒤 무게 차이를 비교해요" },
-  random_forest: { label: "Random Forest", hint: "결정 나무 여러 개의 투표로 정해요" },
-  decision_tree: { label: "Decision Tree", hint: "예/아니오 질문을 차례로 따라가요" },
-  svm: { label: "SVM", hint: "자세 사이의 경계를 찾아 나눠요" },
-  knn: { label: "KNN", hint: "가장 비슷한 학습 예를 따라가요" },
-  logistic_regression: { label: "Logistic Regression", hint: "센서 값마다 가중치를 줘서 더해요" },
+/** 모델 이름(서버의 meta.json `model`)을 화면에 보일 이름으로 바꾼다. 메뉴에는 이름만 보인다 */
+const MODEL_LABELS: Record<string, string> = {
+  rules: "기본 규칙",
+  random_forest: "Random Forest",
+  decision_tree: "Decision Tree",
+  svm: "SVM",
+  knn: "KNN",
+  logistic_regression: "Logistic Regression",
 };
 
 export function modelLabel(m: { id: string; name: string } | null | undefined): string | null {
-  return m ? (MODEL_WORDS[m.name]?.label ?? m.id) : null;
-}
-
-function trainedOn(m: ModelRecord): string | null {
-  if (m.kind === "rules") return "학습 없이 계산";
-  const parts = [
-    m.nSamples != null ? `${m.nSamples.toLocaleString("ko-KR")}초 학습` : null,
-    m.inputConfig ? `입력 구성 ${m.inputConfig}` : null,
-  ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : null;
+  return m ? (MODEL_LABELS[m.name] ?? m.id) : null;
 }
 
 /**
@@ -85,29 +76,21 @@ export function ModelPicker() {
         <ChevronDown size={13} aria-hidden className={`transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open ? (
-        <div role="menu" className="absolute right-0 z-20 mt-2 w-[290px] rounded-[14px] border border-card-border bg-surface p-2 shadow-xl">
+        <div role="menu" className="absolute right-0 z-20 mt-2 w-[220px] rounded-[14px] border border-card-border bg-surface p-2 shadow-xl">
           <p className="px-2.5 pb-1.5 pt-1 text-[12px] text-muted">자세를 판단할 모델</p>
-          {list.map((m) => {
-            const words = MODEL_WORDS[m.name];
-            const sub = trainedOn(m);
-            return (
-              <button
-                key={m.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={m.id === activeId}
-                onClick={() => pick(m.id)}
-                className="flex w-full items-start justify-between gap-2 rounded-[9px] px-2.5 py-2 text-left hover:bg-chip"
-              >
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-medium text-heading">{modelLabel(m)}</span>
-                  {words ? <span className="block text-[12px] leading-5 text-body">{words.hint}</span> : null}
-                  {sub ? <span className="block text-[11px] leading-5 text-muted">{sub}</span> : null}
-                </span>
-                {m.id === activeId ? <Check size={15} className="mt-0.5 flex-none text-success" aria-hidden /> : <span className="w-[15px] flex-none" />}
-              </button>
-            );
-          })}
+          {list.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={m.id === activeId}
+              onClick={() => pick(m.id)}
+              className="flex w-full items-center justify-between gap-2 rounded-[9px] px-2.5 py-2 text-left text-[13px] font-medium text-heading hover:bg-chip"
+            >
+              {modelLabel(m)}
+              {m.id === activeId ? <Check size={15} className="flex-none text-success" aria-hidden /> : <span className="w-[15px] flex-none" />}
+            </button>
+          ))}
           {error ? <p className="px-2.5 pb-1 pt-1 text-[12px] text-danger">{error}</p> : null}
         </div>
       ) : null}

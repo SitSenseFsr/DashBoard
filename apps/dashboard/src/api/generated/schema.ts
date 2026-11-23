@@ -396,6 +396,24 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * EvaluationOut
+         * @description 학습에서 뺀 측정 참가자로 낸 성적. 증강 참가자는 들어가지 않는다.
+         */
+        EvaluationOut: {
+            /** Accuracy */
+            accuracy: number;
+            /** Macrof1 */
+            macroF1: number;
+            /** Nsamples */
+            nSamples: number;
+            /** Testsubjects */
+            testSubjects: number;
+            /** Recall */
+            recall: {
+                [key: string]: number;
+            };
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -453,6 +471,7 @@ export interface components {
             trainedSubjects: number | null;
             /** Createdat */
             createdAt: string | null;
+            evaluation: components["schemas"]["EvaluationOut"] | null;
             /** Active */
             active: boolean;
         };
