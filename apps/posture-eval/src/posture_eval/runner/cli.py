@@ -1,4 +1,5 @@
-"""``posture-eval`` command line: ``run`` a protocol, ``export`` a model artifact."""
+"""``posture-eval`` command line: ``run`` a protocol, ``export`` a model artifact, ``augment``
+a measured-seconds CSV into body-weight variants."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from posture_eval.augment.weight import AugmentParams, augment_file
 from posture_eval.data.dataset import load_dataset
 from posture_eval.runner.artifact import export_artifact
 from posture_eval.runner.experiment import run_experiment, summary_rows, write_run
@@ -31,12 +33,49 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument(
         "--exclude-subject", action="append", default=[], help="keep a subject out of training"
     )
+
+    d = AugmentParams()
+    augment = sub.add_parser(
+        "augment",
+        help="make body-weight variants of a measured-seconds CSV (training-set variety only)",
+    )
+    augment.add_argument("measured", type=Path, help="measured-seconds CSV (raw ADC, 1 row = 1 s)")
+    augment.add_argument("out_dir", type=Path, help="folder outside git, e.g. datasets/raw/aug")
+    augment.add_argument(
+        "--source-participant", help="participant to augment (default: the only one)"
+    )
+    augment.add_argument(
+        "--ref-weight", type=float, default=d.ref_weight, help="measured person, kg"
+    )
+    augment.add_argument(
+        "--weights", default=",".join(str(round(w)) for w in d.weights), help="target weights, kg"
+    )
+    augment.add_argument("--per-weight", type=int, default=d.per_weight)
+    augment.add_argument("--seed", type=int, default=d.seed)
+    augment.add_argument("--contact-sigma", type=float, default=d.contact_sigma)
+    augment.add_argument("--dropout-rate", type=float, default=d.dropout_rate)
     return parser
+
+
+def run_augment(args: argparse.Namespace) -> None:
+    params = AugmentParams(
+        ref_weight=args.ref_weight,
+        weights=tuple(float(w) for w in args.weights.split(",")),
+        per_weight=args.per_weight,
+        seed=args.seed,
+        contact_sigma=args.contact_sigma,
+        dropout_rate=args.dropout_rate,
+    )
+    out, subjects, rows = augment_file(args.measured, args.out_dir, params, args.source_participant)
+    print(f"{subjects} synthetic participants, {rows} rows -> {out}")
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "augment":
+            run_augment(args)
+            return
         dataset = load_dataset(args.manifest)
         if args.command == "run":
             protocol = yaml.safe_load(args.protocol.read_text(encoding="utf-8"))

@@ -11,6 +11,7 @@
 - 모델 비교. SVM, KNN, Decision Tree, Random Forest, Logistic Regression을 입력 구성 A, B, C와 조합한다.
 - 지표 계산. Accuracy, Macro F1, Precision, Recall, 혼동행렬, 불필요한 알림 횟수.
 - Baseline 적용 전후, 지속시간 필터 적용 전후, 센서 배치별 비교.
+- 측정 CSV의 몸무게 증강(`augment`). 한 사람의 측정을 다른 몸무게에서 나올 법한 값으로 바꿔 학습 데이터를 늘린다. 학습에만 쓰고 평가에는 쓰지 않는다.
 
 이 앱이 하지 않는 일:
 
@@ -20,7 +21,7 @@
 
 - 모델 아티팩트. `artifacts/`에 모델과 메타데이터를 둔다. 메타데이터에는 입력 구성, 특징 스키마 버전, scikit-learn 버전, 클래스 목록이 들어간다. 형식은 `posture-server/contracts/`의 명세를 따른다.
 
-이 앱이 쓰는 외부 인터페이스는 `posture-server`의 `export-features`와 `replay` CLI다.
+이 앱이 쓰는 외부 인터페이스는 `posture-server`의 `collect`, `import-raw` CLI가 쓰는 학습 데이터 파일(`posture-server/contracts/training-data.md`)과 측정 CSV 형식(`posture-server/contracts/measured-seconds.md`)이다. `export-features`와 `replay` CLI는 아직 없다.
 
 ## 폴더
 
@@ -31,6 +32,7 @@
 | `src/posture_eval/data/` | `manifest.yaml`과 특징 CSV 읽기, 입력 구성 A, B, C의 열 선택 |
 | `src/posture_eval/splits/` | 참가자 단위 분할 |
 | `src/posture_eval/models/` | 비교할 분류 모델 정의 |
+| `src/posture_eval/augment/` | 측정 CSV의 몸무게 증강 |
 | `src/posture_eval/metrics/` | 평가 지표 |
 | `src/posture_eval/runner/` | 실험 실행, 모델 아티팩트 저장, CLI |
 | `artifacts/` | 선정한 모델과 메타데이터 |
@@ -88,8 +90,45 @@ uv run posture-eval export --input-config C --model random_forest --out artifact
 - 테스트의 합성 데이터는 테스트 코드 안에서만 만든다. 실제 측정 전에는 `datasets/`가 비어 있어서 `run`은 오류로 끝난다.
 - 선택한 모델을 `posture-server`가 읽는 형식(`contracts/`의 아티팩트 명세)은 아직 정해지지 않았다. `meta.json`은 최소 항목만 담은 초안이다.
 
+## 몸무게 증강
+
+`augment`는 측정 CSV(ADC 원시값, 1초에 한 줄)를 읽어 같은 형식의 `augmented.csv`와 `augment_meta.json`(참가자별 몸무게, 쓴 설정, 원본 파일 해시)을 쓴다. 특징값은 만들지 않는다. 측정 파일과 똑같이 `posture-server import-raw`를 거쳐 학습 데이터가 된다.
+
+```bash
+uv run posture-eval augment <측정 CSV> datasets/raw/aug                      # 45~110kg, 5kg 간격, 몸무게마다 3명
+cd ../posture-server
+uv run posture-server import-raw ../posture-eval/datasets/raw/set1 <측정 CSV> ../posture-eval/datasets/raw/aug/augmented.csv
+cd ../posture-eval
+uv run posture-eval run protocols/model-comparison.yaml --manifest datasets/raw/set1/manifest.yaml
+uv run posture-eval export --input-config B --model random_forest --manifest datasets/raw/set1/manifest.yaml --out artifacts/random_forest-B
+```
+
+방식(`src/posture_eval/augment/weight.py`):
+
+1. 센서값을 회로 식으로 "부하"로 바꾼다. 회로는 `seat-firmware` README의 3V3 - FSR - 측정점 - 10kΩ - GND이고, 부하 `g = ρa / (1 − ρa)`(`a = ADC / 4095`, `ρ`는 ADC 최대 눈금 ÷ 전원 전압, 기본 0.95)는 센서가 받는 힘에 대략 비례한다.
+2. 합성 참가자마다 부하에 다음을 곱한다.
+   - 몸무게: `(몸무게 / 기준 몸무게) ^ β`, `β`는 0.5~1.0에서 뽑는다. 무거울수록 닿는 면적도 넓어져 압력이 몸무게에 정비례하지 않는다고 본 것이다.
+   - 접촉 수준: 전체에 곱하는 로그정규 값(표준편차 0.35). 방석, 앉는 위치, 센서 접촉에 따른 차이다.
+   - 체형: 4×4 격자 위의 완만한 게인, 센서별 작은 게인, 무거울수록 가장자리 센서가 조금 더 눌리는 퍼짐.
+3. 구간마다 다시 앉은 차이(작은 게인), 1초마다 작은 잡음을 곱한다.
+4. 부하를 다시 센서값으로 바꾸고 4095에서 자른다.
+
+데이터로 알 수 없어 가정으로 둔 것:
+
+- 4095는 포화라 실제 부하를 모른다. 참가자와 채널마다 포화 수준의 1~2.5배 사이에서 한 번 뽑는다.
+- 0은 힘이 실리지 않았거나 접촉이 끊긴 것이다. 0은 0으로 두고, 구간과 채널마다 3% 확률로 0 구간을 더 넣는다. 한 측정의 접촉 불량을 모델이 자세 단서로 외우지 않게 하기 위해서다.
+- 몸무게와 센서값의 관계(`β`)는 다른 몸무게의 사람으로 맞춰 본 적이 없다.
+
+지켜야 할 것:
+
+- 증강 참가자의 ID는 `AUG-`로 시작한다. `run`은 이 참가자를 시험 참가자로 쓰지 않는다. LOSO에서는 건너뛰고, holdout의 `test_subjects`에 넣으면 오류로 끝난다.
+- 증강 데이터로 낸 점수를 모델 성능으로 보고하지 않는다. 성능은 측정한 참가자로만 낸다.
+- 출력은 참가자 데이터에서 나온 것이므로 `datasets/raw/` 같은 git 제외 폴더에 둔다.
+
 ## 열린 결정
 
 - 자세 라벨의 원본 위치. 현재 안은 `manifest.yaml`이고, "참가자 × 자세 × 회차"마다 수집 세션 하나를 둔다.
 - `artifacts/`의 모델 파일을 커밋할지, 배포할 때 복사할지.
+- 비교 모델에 CNN을 넣을지. 상세설계서 표 9는 5종이고 CNN은 없다. 넣으려면 PyTorch 같은 의존성과 서버가 읽을 형식이 필요하다.
+- 증강의 몸무게 지수 `β`를 실제 측정(같은 사람이 무게를 들고 앉기, 몸무게가 다른 사람)으로 맞출지.
 - 설계서 4.1.1 본문은 "10가지 자세를 각각 1분"이고 표는 6자세 × 30초 × 2회다. 표를 따른다.
