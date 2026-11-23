@@ -25,11 +25,11 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | 인터페이스 | 쓰는 앱 | 명세 위치 |
 | --- | --- | --- |
 | REST API(OpenAPI) | `dashboard` | 코드에서 생성. `uv run posture-server openapi`가 `contracts/openapi.json`을 쓴다 |
-| WebSocket 실시간 스트림 | `dashboard` | `contracts/` |
+| WebSocket 실시간 스트림 | `dashboard` | [contracts/ws-live.md](contracts/ws-live.md) |
 | `collect` CLI. 자세 라벨을 붙여 특징 CSV와 manifest를 쓴다 | `posture-eval` | [contracts/training-data.md](contracts/training-data.md) |
 | `import-raw` CLI. 측정 CSV(1초 중앙값)를 같은 학습 데이터 형식으로 바꾼다 | `posture-eval` | [contracts/measured-seconds.md](contracts/measured-seconds.md), [contracts/training-data.md](contracts/training-data.md) |
-| `export-features` CLI. 원본 프레임과 54차원 특징을 내보낸다 | `posture-eval` | `contracts/` |
-| `replay` CLI. 저장된 세션을 다시 분석해 초 단위 판단과 알림을 내보낸다 | `posture-eval` | `contracts/` |
+| `export-features` CLI. 원본 프레임과 54차원 특징을 내보낸다. 아직 없다 | `posture-eval` | — |
+| `replay` CLI. 저장된 세션을 다시 분석해 초 단위 판단과 알림을 내보낸다. 아직 없다 | `posture-eval` | — |
 | 모델 아티팩트 형식. 이 앱이 읽을 수 있는 형식을 정의한다 | `posture-eval`이 생성 | [contracts/model-artifact.md](contracts/model-artifact.md) |
 
 이 앱이 쓰는 외부 인터페이스는 `seat-firmware`의 시리얼 프로토콜 하나다.
@@ -118,7 +118,7 @@ uv run ruff check .                        # 린트
 | 테이블 | 언제 |
 | --- | --- |
 | `user` | 처음 실행할 때 `기본 사용자`(id 1) 하나를 만든다. 프로필은 REST로 추가한다 |
-| `app_setting` | 지금 앉은 사용자 id(`active_user_id`). 설계서에 없는 테이블이다 |
+| `app_setting` | 지금 앉은 사용자 id(`active_user_id`)와 고른 분류기 id(`active_model_id`). 설계서에 없는 테이블이다 |
 | `baseline` | Calibration이 끝날 때 새 행. 그 사용자의 다른 Baseline은 `is_active = 0`이 된다 |
 | `posture_episode` | 확정된 자세가 바뀔 때마다 한 구간. `change_type`은 지속 판단 시간 이상이면 `sustained`, 짧으면 `transient`, P0이면 `NULL` |
 | `alert_event` | 알림이 켜질 때 `raised`, 꺼질 때 `resolved`와 `resolved_at` |

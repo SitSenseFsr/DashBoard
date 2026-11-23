@@ -11,7 +11,9 @@
     meta.json
 ```
 
-`serve --models-dir <models-dir>`로 읽는다. 하위 폴더 하나가 분류기 하나가 되고, 대시보드에서 고를 수 있다(REST `GET /api/models`, `PUT /api/active-model`). `--model <id>`는 처음에 쓸 분류기다. 지정하지 않으면 규칙(`rules`)으로 시작한다. 고른 분류기는 저장하지 않으므로 서버를 다시 켜면 처음 값으로 돌아간다.
+`serve --models-dir <models-dir>`로 읽는다. 하위 폴더 하나가 분류기 하나가 되고, 대시보드에서 고를 수 있다(REST `GET /api/models`, `PUT /api/active-model`). 고른 분류기는 DB(`app_setting`의 `active_model_id`)에 저장하고, 다음에 켤 때 그 폴더가 그대로 있으면 그것으로 시작한다. 없으면 규칙(`rules`)으로 시작한다. `--model <id>`를 주면 저장된 값 대신 그것으로 시작한다. `--no-db`나 재생(`--source replay`)에서는 저장하지 않는다.
+
+`posture-eval export --model all --out <models-dir>`가 이 구성을 한 번에 만든다.
 
 `joblib` 파일을 읽으면 그 안의 코드가 실행된다. 직접 만든 폴더만 지정한다. 모델 파일은 참가자 데이터로 학습한 것이므로 저장소에 올리지 않는다.
 
@@ -24,6 +26,7 @@
 | `model`, `input_config` | 화면에 보이는 이름(`random_forest`, `B`) |
 | `sklearn_version` | 서버의 scikit-learn과 다르면 경고를 남기고 읽는다 |
 | `n_samples`, `trained_subjects`, `created_at` | 목록에 보여 줄 정보. `trained_subjects`는 개수만 내보낸다 |
+| `evaluation` | 학습에서 뺀 측정 참가자로 낸 성적. `accuracy`, `macro_f1`, `n_samples`, `test_subjects`, `recall`(자세 id별). 없거나 모양이 다르면 `null`로 내보낸다. 증강 참가자는 여기에 들어가지 않는다 |
 
 읽지 못하는 폴더는 이유를 로그에 남기고 건너뛴다. 다음 경우다.
 

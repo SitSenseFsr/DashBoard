@@ -48,10 +48,14 @@ from posture_server.sessions.tracker import SessionEnded, SessionStarted, Sessio
 
 log = logging.getLogger(__name__)
 
+ACTIVE_MODEL_KEY = "active_model_id"  # app_setting: the classifier chosen last time
+
 
 class Repository(Protocol):
     def get_active_user_id(self) -> int: ...
     def set_active_user_id(self, user_id: int) -> None: ...
+    def get_setting(self, key: str) -> str | None: ...
+    def set_setting(self, key: str, value: str) -> None: ...
     def get_user(self, user_id: int) -> Any: ...
     def get_active_baseline(self, user_id: int) -> Baseline | None: ...
     def insert_baseline(self, b: Baseline, t_ms: int) -> Baseline: ...
@@ -105,7 +109,9 @@ class SeatMonitor:
         self.classifiers: dict[str, Classifier] = {RULES_ID: RulesClassifier()}
         if layout is not None:
             self.classifiers.update(classifiers or {})
-        self.model_id = RULES_ID
+        # Start with the classifier chosen last time, if it is still there.
+        saved = repo.get_setting(ACTIVE_MODEL_KEY)
+        self.model_id = saved if saved in self.classifiers else RULES_ID
         self.sessions = tracker
         self.on_change = on_change  # hello changed: user, threshold, baseline, model
         self.session_id: int | None = None
@@ -289,6 +295,10 @@ class SeatMonitor:
             return
         self.model_id = model_id
         self.vote.reset()
+        try:
+            self.repo.set_setting(ACTIVE_MODEL_KEY, model_id)
+        except Exception:  # noqa: BLE001 - the choice still applies until the server stops
+            log.exception("failed to remember model %s", model_id)
         log.info("deciding with model %s", model_id)
         self._changed()
 

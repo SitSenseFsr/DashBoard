@@ -28,6 +28,17 @@ POSTURE_IDS = ("P0", "P1", "P2", "P3", "P4", "P5")
 
 
 @dataclass(frozen=True)
+class Evaluation:
+    """How the model did on measured subjects kept out of its training (meta.json)."""
+
+    accuracy: float
+    macro_f1: float
+    n_samples: int
+    test_subjects: int
+    recall: dict[str, float]  # posture id -> recall
+
+
+@dataclass(frozen=True)
 class ModelInfo:
     id: str  # "rules", or the artifact folder name
     kind: str  # "rules" | "sklearn"
@@ -38,6 +49,7 @@ class ModelInfo:
     n_samples: int | None = None
     trained_subjects: int | None = None
     created_at: str | None = None
+    evaluation: Evaluation | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +110,22 @@ def available_columns(layout: SensorLayout) -> set[str]:
     return cols
 
 
+def _evaluation(meta: dict[str, Any]) -> Evaluation | None:
+    """``meta.json`` "evaluation", or None when it is missing or not in the expected shape."""
+    ev = meta.get("evaluation")
+    try:
+        subjects = ev["test_subjects"]
+        return Evaluation(
+            accuracy=float(ev["accuracy"]),
+            macro_f1=float(ev["macro_f1"]),
+            n_samples=int(ev["n_samples"]),
+            test_subjects=len(subjects) if isinstance(subjects, list) else int(subjects),
+            recall={str(k): float(v) for k, v in ev.get("recall", {}).items()},
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
     """Read ``model.joblib`` + ``meta.json``. Raises ValueError when the server cannot use it.
 
@@ -142,6 +170,7 @@ def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
         n_samples=meta.get("n_samples"),
         trained_subjects=len(subjects) if isinstance(subjects, list) else None,
         created_at=meta.get("created_at"),
+        evaluation=_evaluation(meta),
     )
     return SklearnClassifier(info, model, columns)
 

@@ -70,6 +70,15 @@ def model_body(m: ModelInfo) -> dict[str, Any]:
         "nSamples": m.n_samples,
         "trainedSubjects": m.trained_subjects,
         "createdAt": m.created_at,
+        "evaluation": None
+        if m.evaluation is None
+        else {
+            "accuracy": m.evaluation.accuracy,
+            "macroF1": m.evaluation.macro_f1,
+            "nSamples": m.evaluation.n_samples,
+            "testSubjects": m.evaluation.test_subjects,
+            "recall": m.evaluation.recall,
+        },
     }
 
 

@@ -60,6 +60,42 @@ def test_loaded_model_classifies_with_probabilities(tmp_path):
     assert clf.infer(second(0, 0), baseline, LAYOUT) is None  # empty chair
 
 
+def test_evaluation_from_meta_reaches_the_api_body(tmp_path):
+    ev = {
+        "test_subjects": ["U07", "U08"],
+        "n_samples": 400,
+        "accuracy": 0.9,
+        "macro_f1": 0.88,
+        "recall": {"P0": 1.0, "P3": 0.8},
+    }
+    info = load_model(make_artifact(tmp_path / "scored", evaluation=ev), LAYOUT).info
+    assert (info.evaluation.accuracy, info.evaluation.test_subjects) == (0.9, 2)
+    assert messages.model_body(info)["evaluation"] == {
+        "accuracy": 0.9,
+        "macroF1": 0.88,
+        "nSamples": 400,
+        "testSubjects": 2,
+        "recall": {"P0": 1.0, "P3": 0.8},
+    }
+    plain = load_model(make_artifact(tmp_path / "plain", evaluation={"oops": 1}), LAYOUT).info
+    assert plain.evaluation is None and messages.model_body(plain)["evaluation"] is None
+
+
+def test_the_chosen_model_is_remembered_in_the_database(tmp_path):
+    from posture_server.adapters.db.store import Store
+
+    classifiers = load_models(make_artifact(tmp_path / "models" / "tree-B").parent, LAYOUT)
+    source = MockSource(LAYOUT.seat, 16, seed=1)
+    db = tmp_path / "s.db"
+    first = create_app(source, LAYOUT, 16, 0.6, Store(db, LAYOUT), classifiers=classifiers)
+    assert first.state.monitor.model_id == RULES_ID
+    first.state.monitor.set_model("tree-B")
+    again = create_app(source, LAYOUT, 16, 0.6, Store(db, LAYOUT), classifiers=classifiers)
+    assert again.state.monitor.model_id == "tree-B"
+    gone = create_app(source, LAYOUT, 16, 0.6, Store(db, LAYOUT))  # started without the folder
+    assert gone.state.monitor.model_id == RULES_ID
+
+
 def test_unusable_artifacts_are_skipped(tmp_path):
     make_artifact(tmp_path / "good")
     make_artifact(tmp_path / "needs-backrest", columns=[*COLUMNS, "x_B01"])

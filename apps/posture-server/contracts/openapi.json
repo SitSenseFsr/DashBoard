@@ -1543,6 +1543,43 @@
         ],
         "title": "ErrorOut"
       },
+      "EvaluationOut": {
+        "properties": {
+          "accuracy": {
+            "type": "number",
+            "title": "Accuracy"
+          },
+          "macroF1": {
+            "type": "number",
+            "title": "Macrof1"
+          },
+          "nSamples": {
+            "type": "integer",
+            "title": "Nsamples"
+          },
+          "testSubjects": {
+            "type": "integer",
+            "title": "Testsubjects"
+          },
+          "recall": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Recall"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accuracy",
+          "macroF1",
+          "nSamples",
+          "testSubjects",
+          "recall"
+        ],
+        "title": "EvaluationOut",
+        "description": "학습에서 뺀 측정 참가자로 낸 성적. 증강 참가자는 들어가지 않는다."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1686,6 +1723,16 @@
             ],
             "title": "Createdat"
           },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "active": {
             "type": "boolean",
             "title": "Active"
@@ -1702,6 +1749,7 @@
           "nSamples",
           "trainedSubjects",
           "createdAt",
+          "evaluation",
           "active"
         ],
         "title": "ModelOut"

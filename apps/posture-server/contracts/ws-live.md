@@ -38,7 +38,7 @@
   "alert": { "thresholdMs": 30000, "method": "dashboard" },
   "user": { "id": 1, "name": "기본 사용자" },
   "baseline": { "id": 3, "createdAt": "2026-11-08T03:12:45.000Z" },
-  "model": { "id": "rules", "kind": "rules", "name": "rules", "inputConfig": null, "nFeatures": null, "classes": ["P0", "P1", "P2", "P3", "P4"], "nSamples": null, "trainedSubjects": null, "createdAt": null }
+  "model": { "id": "rules", "kind": "rules", "name": "rules", "inputConfig": null, "nFeatures": null, "classes": ["P0", "P1", "P2", "P3", "P4"], "nSamples": null, "trainedSubjects": null, "createdAt": null, "evaluation": null }
 }
 ```
 
@@ -49,7 +49,7 @@
 - `alert.method`: 그 사용자의 알림 방식. `"dashboard"` 또는 `"vibration"`. 진동은 펌웨어 명령이 정해지기 전까지 실제로 보내지 않는다.
 - `user`: 지금 의자에 앉은 사용자(프로필). REST `PUT /api/active-user`로 바꾼다.
 - `baseline`: 그 사용자가 사용 중인 Baseline. 없으면 `null`이고, 이때 서버는 자세와 알림을 판단하지 않는다.
-- `model`: 지금 자세를 판단하는 분류기. `id`가 `"rules"`면 임시 규칙(`kind: "rules"`), 그 밖에는 `--models-dir`에서 읽은 학습 모델(`kind: "sklearn"`, [model-artifact.md](model-artifact.md))이다. 목록과 바꾸기는 REST `GET /api/models`, `PUT /api/active-model`이고 필드 뜻도 같다. 바뀌면 `hello`가 다시 온다. 예전 서버에는 이 필드가 없다.
+- `model`: 지금 자세를 판단하는 분류기. `id`가 `"rules"`면 임시 규칙(`kind: "rules"`), 그 밖에는 `--models-dir`에서 읽은 학습 모델(`kind: "sklearn"`, [model-artifact.md](model-artifact.md))이다. `evaluation`은 그 모델을 학습에서 뺀 측정 참가자로 시험한 성적(`accuracy`, `macroF1`, `nSamples`, `testSubjects`, `recall`)이고, 기록이 없으면 `null`이다. 목록과 바꾸기는 REST `GET /api/models`, `PUT /api/active-model`이고 필드 뜻도 같다. 바뀌면 `hello`가 다시 온다. 예전 서버에는 이 필드가 없다.
 
 ### `status` — 상태가 바뀔 때와 5초마다
 

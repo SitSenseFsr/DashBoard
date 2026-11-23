@@ -118,6 +118,16 @@ class AlertOut(Model):
     method: AlertMethod
 
 
+class EvaluationOut(Model):
+    """학습에서 뺀 측정 참가자로 낸 성적. 증강 참가자는 들어가지 않는다."""
+
+    accuracy: float
+    macro_f1: float
+    n_samples: int
+    test_subjects: int
+    recall: dict[str, float]
+
+
 class ModelOut(Model):
     id: str = Field(description="`rules`(임시 규칙) 또는 모델 폴더 이름")
     kind: Literal["rules", "sklearn"]
@@ -128,6 +138,7 @@ class ModelOut(Model):
     n_samples: int | None
     trained_subjects: int | None
     created_at: str | None
+    evaluation: EvaluationOut | None
     active: bool
 
 
