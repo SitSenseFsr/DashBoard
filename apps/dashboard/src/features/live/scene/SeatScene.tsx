@@ -37,8 +37,9 @@ import {
   placeArms,
   type Hands,
 } from "./avatarMotion";
+import { buildDesk } from "./desk";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
-import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useSceneQuality, type SceneQuality } from "./quality";
+import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useDesk, useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
 const SKELETON_URL = "/models/skeleton.glb";
@@ -123,6 +124,7 @@ interface SceneApi {
   setRiskTime: (t: "real" | "demo") => void;
   setRiskPosture: (id: PostureId | null) => void;
   setQuality: (q: SceneQuality) => void;
+  setDesk: (on: boolean) => void;
   setOnLight: (fn: (light: boolean, fps: number | null) => void) => void;
   setOnRisk: (fn: ((s: RiskSnapshot | null) => void) | undefined) => void;
   dispose: () => void;
@@ -142,6 +144,8 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   const [riskOn, setRiskOn] = useState(false);
   // 화질은 개발자 도구에서 고르고 브라우저에 저장한다
   const [quality] = useSceneQuality();
+  // 책상: 개발자 도구에서 켜고 끄고 브라우저에 저장한다
+  const [deskChoice] = useDesk();
   // 기준 자세 잔상: 켜고 끈 상태를 브라우저에 저장한다
   const [ghostChoice, setGhostChoice] = useBaselineGhost();
   const ghostOn = ghostChoice === "on";
@@ -178,6 +182,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
   useEffect(() => apiRef.current?.setOnLight((light, fps) => setLightInfo({ light, fps })), [loading]);
   useEffect(() => apiRef.current?.setQuality(quality), [quality, loading]);
+  useEffect(() => apiRef.current?.setDesk(deskChoice === "on"), [deskChoice, loading]);
 
 
   return (
@@ -564,6 +569,10 @@ function createScene(
     leg.rotation.y = a;
     solid(leg);
   }
+
+  // 책상: 아바타 앞(+z)에 놓는다. 상판이 유리라 좌판 압력 지도와 다리가 비쳐 보인다
+  const desk = buildDesk({ frame: alloyMat, dark: darkMetal, glow: glowMat });
+  scene.add(desk);
 
   // 좌판 압력 지도: Barnes 보간 격자를 캔버스 텍스처로 입힌다
   const kernel = makeBarnesKernel(rows, cols);
@@ -1154,6 +1163,9 @@ function createScene(
       if (q !== "auto") autoLight = false;
       slowWindows = 0;
       applyQuality();
+    },
+    setDesk(on) {
+      desk.visible = on;
     },
     setOnLight(fn) {
       onLight = fn;
