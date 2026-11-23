@@ -19,6 +19,7 @@ from posture_server.adapters.db.store import Store
 from posture_server.adapters.http.api import ApiError, build_router, error_response
 from posture_server.adapters.http.live import LiveConfig, LiveHub
 from posture_server.adapters.source import FrameSource
+from posture_server.posture.model import Classifier
 from posture_server.sensors.layout import SensorLayout
 from posture_server.sessions.monitor import SeatMonitor
 from posture_server.sessions.tracker import DEFAULT_AWAY_TIMEOUT_S, SessionTracker
@@ -33,13 +34,17 @@ def create_app(
     total_min: float = 0.6,
     store: Store | None = None,
     away_timeout_s: float = DEFAULT_AWAY_TIMEOUT_S,
+    classifiers: dict[str, Classifier] | None = None,
 ) -> FastAPI:
     """``store`` is the SQLite database. None keeps everything in memory (nothing is saved
-    after the server stops)."""
+    after the server stops). ``classifiers`` are trained models the user can switch to
+    (posture/model.py); the rules are always there."""
     layout.validate_channels(channel_count)
     if store is None:
         store = Store(":memory:", layout)
-    monitor = SeatMonitor(store, layout.seat, SessionTracker(away_timeout_s))
+    monitor = SeatMonitor(
+        store, layout.seat, SessionTracker(away_timeout_s), layout=layout, classifiers=classifiers
+    )
     hub = LiveHub(
         source,
         layout,

@@ -1,0 +1,137 @@
+"""Trained classifiers: loading artifacts, switching the active one, what the stream reports."""
+
+import json
+
+import joblib
+import pytest
+from fastapi.testclient import TestClient
+from sklearn.tree import DecisionTreeClassifier
+
+from posture_server.adapters.http import messages
+from posture_server.adapters.http.app import create_app
+from posture_server.adapters.mock.source import MockSource
+from posture_server.baseline.model import compute_baseline
+from posture_server.posture.model import RULES_ID, load_model, load_models
+from posture_server.sensors.aggregate import summarize_second
+from posture_server.sensors.layout import load_layout
+
+LAYOUT = load_layout()
+SEAT_IDS = [s.id for s in LAYOUT.seat.sensors]
+COLUMNS = [f"d_{s}" for s in SEAT_IDS] + ["df1", "df2"]
+T0 = 1_762_000_000_000
+
+
+def second(left: int, right: int):
+    """All left-column sensors at ``left``, right-column sensors at ``right`` (ADC)."""
+    raw = tuple(left if s.col < 2 else right for s in LAYOUT.seat.sensors)
+    return summarize_second([raw] * 20, LAYOUT.seat, 16, 0.6)
+
+
+def make_artifact(folder, classes=("P0", "P3"), columns=COLUMNS, **meta):
+    """A tiny tree: left heavier than at Baseline (df1 > 0.2) means P3."""
+    folder.mkdir(parents=True)
+    x = [[0.0] * len(columns), [0.0] * len(columns)]
+    x[1][columns.index("df1")] = 0.4
+    model = DecisionTreeClassifier(random_state=0).fit(x, list(classes))
+    joblib.dump(model, folder / "model.joblib")
+    body = {
+        "model": "decision_tree",
+        "input_config": "B",
+        "feature_columns": columns,
+        "classes": list(classes),
+        "sklearn_version": "0",
+        "n_samples": 2,
+        "trained_subjects": ["U01", "AUG-W050-01"],
+        "created_at": "2026-11-24T00:00:00+00:00",
+    }
+    (folder / "meta.json").write_text(json.dumps({**body, **meta}), encoding="utf-8")
+    return folder
+
+
+def test_loaded_model_classifies_with_probabilities(tmp_path):
+    clf = load_model(make_artifact(tmp_path / "tree-B"), LAYOUT)
+    assert (clf.info.id, clf.info.name, clf.info.input_config) == ("tree-B", "decision_tree", "B")
+    assert (clf.info.n_features, clf.info.trained_subjects) == (18, 2)
+    baseline = compute_baseline(1, [second(2000, 2000)] * 3, LAYOUT.seat)
+    upright = clf.infer(second(2000, 2000), baseline, LAYOUT)
+    leaning = clf.infer(second(3200, 800), baseline, LAYOUT)
+    assert (upright.prediction, leaning.prediction) == ("P0", "P3")
+    assert leaning.proba == {"P0": 0.0, "P3": 1.0}
+    assert clf.infer(second(0, 0), baseline, LAYOUT) is None  # empty chair
+
+
+def test_unusable_artifacts_are_skipped(tmp_path):
+    make_artifact(tmp_path / "good")
+    make_artifact(tmp_path / "needs-backrest", columns=[*COLUMNS, "x_B01"])
+    make_artifact(tmp_path / "odd-classes", classes=("P0", "P9"))
+    (tmp_path / "no-model").mkdir()
+    assert list(load_models(tmp_path, LAYOUT)) == ["good"]
+    with pytest.raises(ValueError, match="cannot compute"):
+        load_model(tmp_path / "needs-backrest", LAYOUT)
+
+
+@pytest.fixture
+def client(tmp_path):
+    classifiers = load_models(make_artifact(tmp_path / "tree-B").parent, LAYOUT)
+    app = create_app(MockSource(LAYOUT.seat, 16, seed=1), LAYOUT, 16, 0.6, classifiers=classifiers)
+    c = TestClient(app)  # no ``with``: the real clock does not run
+    c.app_state = app.state
+    return c
+
+
+def test_models_api_lists_and_switches(client):
+    models = client.get("/api/models").json()
+    assert [(m["id"], m["kind"], m["active"]) for m in models] == [
+        (RULES_ID, "rules", True),
+        ("tree-B", "sklearn", False),
+    ]
+    assert models[1]["inputConfig"] == "B" and models[1]["trainedSubjects"] == 2
+    r = client.put("/api/active-model", json={"modelId": "tree-B"})
+    assert r.status_code == 200 and r.json()["active"] is True
+    assert client.app_state.hub.hello()["model"]["id"] == "tree-B"
+    r = client.put("/api/active-model", json={"modelId": "nope"})
+    assert (r.status_code, r.json()["code"]) == (404, "model_not_found")
+
+
+def test_second_reports_the_raw_decision_of_the_active_model(client):
+    monitor = client.app_state.monitor
+    store = monitor.repo
+    store.insert_baseline(compute_baseline(1, [second(2000, 2000)] * 3, LAYOUT.seat), T0)
+    monitor.baseline_changed(1)
+
+    r = monitor.on_second(T0 + 1000, second(3200, 800))
+    assert (r.inference.model_id, r.inference.prediction, r.inference.proba) == (
+        RULES_ID,
+        "P3",
+        None,
+    )
+
+    monitor.set_model("tree-B")
+    results = [monitor.on_second(T0 + 2000 + i * 1000, second(3200, 800)) for i in range(5)]
+    assert results[0].posture is None  # the vote started over with the new model
+    assert results[-1].posture == "P3"
+    msg = messages.second(
+        T0,
+        second(3200, 800),
+        "P3",
+        0,
+        None,
+        results[-1].inference,
+        {"participant": "U01", "posture": "P3"},
+    )
+    assert msg["inference"] == {
+        "modelId": "tree-B",
+        "prediction": "P3",
+        "proba": {"P0": 0.0, "P3": 1.0},
+    }
+    assert msg["replay"] == {"participant": "U01", "posture": "P3"}
+
+
+def test_a_failing_model_does_not_stop_the_stream(client):
+    monitor = client.app_state.monitor
+    monitor.repo.insert_baseline(compute_baseline(1, [second(2000, 2000)] * 3, LAYOUT.seat), T0)
+    monitor.baseline_changed(1)
+    monitor.set_model("tree-B")
+    monitor.classifiers["tree-B"]._model = object()  # predict() is gone
+    r = monitor.on_second(T0 + 1000, second(3200, 800))
+    assert r.inference is None and r.posture is None

@@ -18,6 +18,7 @@ from posture_server.adapters.db.store import AlertRow, Store, User, iso
 from posture_server.adapters.http import messages
 from posture_server.baseline.calibration import CalibrationStatus
 from posture_server.baseline.model import Baseline
+from posture_server.posture.model import ModelInfo
 from posture_server.sessions.monitor import MonitorError, SeatMonitor
 
 AlertMethod = Literal["dashboard", "vibration"]
@@ -117,6 +118,23 @@ class AlertOut(Model):
     method: AlertMethod
 
 
+class ModelOut(Model):
+    id: str = Field(description="`rules`(임시 규칙) 또는 모델 폴더 이름")
+    kind: Literal["rules", "sklearn"]
+    name: str
+    input_config: Literal["A", "B", "C"] | None
+    n_features: int | None
+    classes: list[str]
+    n_samples: int | None
+    trained_subjects: int | None
+    created_at: str | None
+    active: bool
+
+
+class ActiveModelIn(Model):
+    model_id: str = Field(min_length=1, max_length=64)
+
+
 class MockStandIn(Model):
     seconds: float = Field(default=6, gt=0, le=60)
 
@@ -154,6 +172,10 @@ def _baseline_out(b: Baseline, active: bool) -> BaselineOut:
         cop_x_mean=b.cop_x_mean,
         cop_y_mean=b.cop_y_mean,
     )
+
+
+def _model_out(m: ModelInfo, active_id: str) -> ModelOut:
+    return ModelOut(**messages.model_body(m), active=m.id == active_id)
 
 
 def _calibration_out(c: CalibrationStatus) -> CalibrationOut:
@@ -296,6 +318,19 @@ def build_router(store: Store, monitor: SeatMonitor) -> APIRouter:
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
     ) -> list[AlertOut]:
         return [_alert_out(a) for a in store.list_alerts(user_id, from_, to, limit)]
+
+    # models ----------------------------------------------------------------------------
+
+    @router.get("/models", tags=["models"])
+    async def list_models() -> list[ModelOut]:
+        """자세를 판단할 분류기 목록. 규칙(`rules`)과 `--models-dir`에서 읽은 학습 모델."""
+        return [_model_out(m, monitor.model_id) for m in monitor.models()]
+
+    @router.put("/active-model", tags=["models"])
+    async def set_active_model(body: ActiveModelIn) -> ModelOut:
+        """다음 1초부터 이 분류기로 판단한다. 다수결은 다시 모으고 `hello`를 다시 보낸다."""
+        monitor_call(monitor.set_model, body.model_id)
+        return _model_out(monitor.model(), monitor.model_id)
 
     # mock source controls ----------------------------------------------------------------
 

@@ -7,6 +7,7 @@ import contextlib
 import logging
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from posture_server.adapters.db.store import iso
@@ -140,7 +141,17 @@ class LiveHub:
             else {"id": baseline.baseline_id, "createdAt": iso(baseline.created_ms)},
             threshold_ms=m.threshold_ms if m is not None else messages.ALERT_THRESHOLD_MS,
             alert_method=m.alert_method if m is not None else "dashboard",
+            model=m.model() if m is not None else None,
         )
+
+    def run_soon(self, fn: Callable[[], None]) -> None:
+        """Run ``fn`` on the event loop thread (the thread that owns the monitor and the
+        database). For source threads that need to change server state."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        with contextlib.suppress(RuntimeError):  # loop closing during shutdown
+            loop.call_soon_threadsafe(fn)
 
     def broadcast_hello(self) -> None:
         """Re-send hello when the user, their settings or their Baseline changed."""
@@ -185,10 +196,17 @@ class LiveHub:
         summary = summarize_second(
             raws, self.layout.seat, self.config.channel_count, self.config.total_min
         )
+        # A replay source knows what was sitting on the chair in this second (the true label).
+        note = getattr(self.source, "second_note", None)
+        replay = note(start_ms) if note is not None else None
         if self.monitor is None:
-            return [messages.second(end_ms, summary)]
+            return [messages.second(end_ms, summary, replay=replay)]
         r = self.monitor.on_second(end_ms, summary)
-        out = [messages.second(end_ms, summary, r.posture, r.deviation_ms, r.alert)]
+        out = [
+            messages.second(
+                end_ms, summary, r.posture, r.deviation_ms, r.alert, r.inference, replay
+            )
+        ]
         if r.calibration is not None:
             out.append(messages.calibration(end_ms, r.calibration))
         return out

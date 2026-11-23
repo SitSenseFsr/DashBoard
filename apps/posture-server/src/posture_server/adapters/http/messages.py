@@ -8,6 +8,7 @@ from typing import Any
 from posture_server import __version__
 from posture_server.adapters.source import SerialSnapshot
 from posture_server.baseline.calibration import CalibrationStatus
+from posture_server.posture.model import Inference, ModelInfo
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
@@ -40,6 +41,7 @@ def hello(
     baseline: dict[str, Any] | None = None,
     threshold_ms: int = ALERT_THRESHOLD_MS,
     alert_method: str = "dashboard",
+    model: ModelInfo | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "hello",
@@ -52,6 +54,22 @@ def hello(
         "alert": {"thresholdMs": threshold_ms, "method": alert_method},
         "user": user,
         "baseline": baseline,
+        "model": None if model is None else model_body(model),
+    }
+
+
+def model_body(m: ModelInfo) -> dict[str, Any]:
+    """Shared by ``hello.model`` and REST ``/api/models``."""
+    return {
+        "id": m.id,
+        "kind": m.kind,
+        "name": m.name,
+        "inputConfig": m.input_config,
+        "nFeatures": m.n_features,
+        "classes": list(m.classes),
+        "nSamples": m.n_samples,
+        "trainedSubjects": m.trained_subjects,
+        "createdAt": m.created_at,
     }
 
 
@@ -76,6 +94,8 @@ def second(
     posture: str | None = None,
     deviation_ms: int = 0,
     alert: tuple[bool, int | None, str | None] | None = None,
+    inference: Inference | None = None,
+    replay: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "second",
@@ -99,6 +119,16 @@ def second(
         "alert": None
         if alert is None
         else {"active": alert[0], "sinceMs": alert[1], "postureId": alert[2]},
+        "inference": None
+        if inference is None
+        else {
+            "modelId": inference.model_id,
+            "prediction": inference.prediction,
+            "proba": None
+            if inference.proba is None
+            else {k: round(v, DECIMALS) for k, v in inference.proba.items()},
+        },
+        "replay": replay,
     }
 
 
