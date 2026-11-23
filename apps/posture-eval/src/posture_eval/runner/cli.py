@@ -10,6 +10,7 @@ import yaml
 
 from posture_eval.augment.weight import AugmentParams, augment_file
 from posture_eval.data.dataset import load_dataset
+from posture_eval.models.zoo import MODELS
 from posture_eval.runner.artifact import export_artifact
 from posture_eval.runner.experiment import run_experiment, summary_rows, write_run
 
@@ -27,8 +28,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     export = sub.add_parser("export", help="train one model on the dataset and save the artifact")
     export.add_argument("--input-config", required=True, choices=["A", "B", "C"])
-    export.add_argument("--model", required=True)
-    export.add_argument("--out", type=Path, required=True, help="new directory for the artifact")
+    export.add_argument("--model", required=True, help="a model name, or 'all' for every model")
+    export.add_argument(
+        "--out",
+        type=Path,
+        required=True,
+        help="new directory for the artifact; with --model all, the folder that gets one "
+        "<model>-<config> subfolder per model (what posture-server --models-dir reads)",
+    )
     export.add_argument("--manifest", type=Path, default=Path("datasets/manifest.yaml"))
     export.add_argument(
         "--exclude-subject", action="append", default=[], help="keep a subject out of training"
@@ -89,10 +96,14 @@ def main(argv: list[str] | None = None) -> None:
                 )
             print(f"\nsaved: {out}")
         else:
-            out = export_artifact(
-                dataset, args.input_config, args.model, args.out, tuple(args.exclude_subject)
-            )
-            print(f"saved: {out}")
+            excluded = tuple(args.exclude_subject)
+            if args.model == "all":
+                targets = [(m, args.out / f"{m}-{args.input_config}") for m in MODELS]
+            else:
+                targets = [(args.model, args.out)]
+            for model_name, out_dir in targets:
+                out = export_artifact(dataset, args.input_config, model_name, out_dir, excluded)
+                print(f"saved: {out}")
     except (ValueError, FileExistsError, OSError) as exc:
         raise SystemExit(f"error: {exc}") from exc
 

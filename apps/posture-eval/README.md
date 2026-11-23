@@ -43,9 +43,9 @@
 
 참가자 데이터는 실명 대신 익명 ID로 기록한다. 원본 측정값(`datasets/raw/`)과 실행 결과(`runs/`)는 git에 올리지 않는다.
 
-## 입력 파일 형식 (제안)
+## 입력 파일 형식
 
-`posture-server`의 `export-features`가 아직 없어서, 이 앱이 읽는 형식을 먼저 정했다. 서버가 이 형식으로 내보내도록 `contracts/`에 옮기기 전까지는 제안이다.
+`posture-server`의 `collect`와 `import-raw`가 이 형식으로 쓴다. 서버 쪽 정의는 `posture-server/contracts/training-data.md`다.
 
 `datasets/manifest.yaml`: 수집 세션 하나(참가자 × 자세 × 회차)마다 한 항목.
 
@@ -82,13 +82,16 @@ uv run pytest                                            # 테스트
 uv run ruff check .                                      # 린트
 uv run posture-eval run protocols/model-comparison.yaml  # 입력 구성 x 모델 비교
 uv run posture-eval export --input-config C --model random_forest --out artifacts/<이름>
+uv run posture-eval export --input-config B --model all --out artifacts/models --exclude-subject U07   # 5종을 한 번에
 ```
 
 - `run`은 `datasets/manifest.yaml`을 읽고 `runs/<시각>/`에 `results.csv`(Macro F1 순)와 `details.json`(자세별 지표, 혼동행렬, 참가자별 결과)을 쓴다. 다른 경로는 `--manifest`, `--runs-dir`로 지정한다.
 - `export`는 전체 데이터로 모델 하나를 학습해 `model.joblib`과 `meta.json`(입력 열 순서, 클래스, scikit-learn 버전, 학습 참가자)을 쓴다. 평가에 쓸 참가자는 `--exclude-subject U07`로 뺀다.
+- 뺀 참가자 가운데 측정한 참가자가 있으면 `export`가 그 참가자로 모델을 한 번 시험해 `meta.json`의 `evaluation`(정확도, Macro F1, 자세별 재현율, 초 수)에 적는다. `posture-server`가 이 값을 대시보드의 모델 목록에 보여 준다. 증강 참가자는 시험에 넣지 않는다.
+- `--model all`은 5종을 모두 내보낸다. 이때 `--out`은 상위 폴더이고 그 아래 `<모델>-<입력 구성>` 폴더가 하나씩 생긴다. `posture-server serve --models-dir`가 읽는 구성이다.
 - `protocols/model-comparison.yaml`의 `split`을 `type: holdout`, `test_subjects: [...]`로 바꾸면 독립 참가자 평가가 된다.
 - 테스트의 합성 데이터는 테스트 코드 안에서만 만든다. 실제 측정 전에는 `datasets/`가 비어 있어서 `run`은 오류로 끝난다.
-- 선택한 모델을 `posture-server`가 읽는 형식(`contracts/`의 아티팩트 명세)은 아직 정해지지 않았다. `meta.json`은 최소 항목만 담은 초안이다.
+- `posture-server`가 읽는 항목은 `posture-server/contracts/model-artifact.md`에 있다. 이슈 #61의 명세가 정해지면 `meta.json`을 그에 맞춘다.
 
 ## 몸무게 증강
 
@@ -100,7 +103,7 @@ cd ../posture-server
 uv run posture-server import-raw ../posture-eval/datasets/raw/set1 <측정 CSV> ../posture-eval/datasets/raw/aug/augmented.csv
 cd ../posture-eval
 uv run posture-eval run protocols/model-comparison.yaml --manifest datasets/raw/set1/manifest.yaml
-uv run posture-eval export --input-config B --model random_forest --manifest datasets/raw/set1/manifest.yaml --out artifacts/random_forest-B
+uv run posture-eval export --input-config B --model all --manifest datasets/raw/set1/manifest.yaml --out artifacts/models
 ```
 
 방식(`src/posture_eval/augment/weight.py`):
