@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
+import { usesSerialSeatWiring } from "@/api/live/seatWiring";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
@@ -110,6 +111,7 @@ function LivePressureMap({
 export function LivePage() {
   const { hello, lastSecond, session } = useLiveSeconds();
   const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  const rewired = usesSerialSeatWiring(hello);
   const { api } = useApi();
   const userId = hello?.user?.id;
   const baselineId = hello?.baseline?.id;
@@ -252,12 +254,14 @@ export function LivePage() {
       const matrix = toMatrix(grid, lastSecond?.norm ?? null);
       const values = matrix.flat();
       const seated = lastSecond?.seated ?? false;
+      // 실제 방석 배선으로 다시 놓은 화면이면 서버 배치로 계산한 cop·balance 대신 화면 격자에서 다시 구한다
+      const local = rewired && lastSecond ? pressureStats(values, grid.rows, grid.cols) : null;
       return {
         matrix,
         values,
         seated,
-        cop: lastSecond?.cop ?? null,
-        balance: lastSecond?.balance ?? null,
+        cop: local ? (seated ? local.cop : null) : (lastSecond?.cop ?? null),
+        balance: local ? local.balance : (lastSecond?.balance ?? null),
         norm: lastSecond?.norm ?? null,
         serverPosture: seated ? (lastSecond?.posture?.id ?? null) : null,
       };
@@ -266,7 +270,7 @@ export function LivePage() {
     const matrix = Array.from({ length: grid.rows }, (_, r) => values.slice(r * grid.cols, r * grid.cols + grid.cols));
     const stats = pressureStats(values, grid.rows, grid.cols);
     return { matrix, values, seated: true, cop: stats.cop, balance: stats.balance, norm: toChannelOrder(grid, values), serverPosture: null };
-  }, [mode, grid, lastSecond, sliders, pickId, replayEntry]);
+  }, [mode, grid, lastSecond, sliders, pickId, replayEntry, rewired]);
 
   const sim = useMemo(() => (view.seated ? similarity(view.values) : null), [view]);
   // 실시간 모드(리플레이 아님)에서만 좌판 지도와 아바타를 20Hz frame으로 그린다

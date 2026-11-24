@@ -110,6 +110,8 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
             {sorted.map((s) => {
               const v = matrix[s.row]?.[s.col] ?? 0;
               const raw = s.channel !== null ? median?.[s.channel] : undefined;
+              // 이름은 ESP32 채널 번호(C0~C15). 배선 안 된 자리만 센서 id로 부른다
+              const name = s.channel !== null ? `C${s.channel}` : s.id;
               return (
                 <div
                   key={s.id}
@@ -120,9 +122,9 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
                     gridRow: s.row + 1,
                     gridColumn: s.col + 1,
                   }}
-                  title={`${s.id} · ${Number.isFinite(raw) ? raw : "—"}`}
+                  title={`${name} · ${Number.isFinite(raw) ? raw : "—"}`}
                 >
-                  <span className="text-[10px] font-semibold opacity-80">{s.id}</span>
+                  <span className="text-[10px] font-semibold opacity-80">{name}</span>
                   <span className="num self-end text-[13px] font-bold leading-4">
                     {Number.isFinite(raw) ? raw : "—"}
                   </span>

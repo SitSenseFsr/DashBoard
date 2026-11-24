@@ -39,6 +39,15 @@ export interface SensorLayout {
   back: SensorGrid;
 }
 
+/** 착석 판정 규칙(posture-server sensors/presence.py) */
+export interface SeatedRule {
+  totalMin: number;
+  minChannels?: number;
+  pressedShare?: number;
+  enterSeconds?: number;
+  leaveSeconds?: number;
+}
+
 export interface HelloMessage {
   type: "hello";
   serverVersion: string;
@@ -47,8 +56,8 @@ export interface HelloMessage {
   channelCount: number;
   frameHz: number;
   layout: SensorLayout;
-  /** minChannels·enterSeconds·leaveSeconds는 노이즈에 강한 착석 판정을 하는 서버만 보낸다 */
-  seated: { totalMin: number; minChannels?: number; enterSeconds?: number; leaveSeconds?: number };
+  /** minChannels·pressedShare·enterSeconds·leaveSeconds는 노이즈에 강한 착석 판정을 하는 서버만 보낸다 */
+  seated: SeatedRule;
   alert: { thresholdMs: number; method?: "dashboard" | "vibration" };
   /** 지금 의자에 앉은 사용자(프로필). 브라우저 mock과 예전 서버에는 없다 */
   user?: { id: number; name: string } | null;
@@ -159,6 +168,8 @@ export interface SecondMessage {
   norm: number[];
   total: number;
   seated: boolean;
+  /** 이번 1초의 착석 근거: 프레임의 pressedShare 이상에서 눌린 채널 수와 그 부하 합(0~1씩). 옛 서버는 보내지 않는다 */
+  presence?: { channels: number; load: number } | null;
   cop: CenterOfPressure | null;
   balance: Balance;
   /** 등받이가 연결되기 전까지 null */

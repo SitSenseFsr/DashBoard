@@ -40,7 +40,8 @@ def test_ws_live_hello_then_second():
         assert len(hello["layout"]["back"]["sensors"]) == 6
         assert hello["seated"] == {
             "totalMin": 0.6,
-            "minChannels": 2,
+            "minChannels": 1,
+            "pressedShare": 0.25,
             "enterSeconds": 2,
             "leaveSeconds": 3,
         }

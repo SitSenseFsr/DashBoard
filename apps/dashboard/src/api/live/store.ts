@@ -1,4 +1,5 @@
 import { addSecond, emptySessionStats, type SessionStats } from "@/lib/accumulate";
+import { withSerialSeatWiring } from "./seatWiring";
 import type { ConnectionState, DataSource, LiveSource } from "./source";
 import type {
   CalibrationMessage,
@@ -127,7 +128,8 @@ export class LiveStore {
   private handle(message: LiveMessage) {
     switch (message.type) {
       case "hello":
-        this.work.hello = message;
+        // 실제 방석은 서버 배치와 배선 순서가 달라 화면용 배치로 바꿔 둔다(seatWiring.ts)
+        this.work.hello = withSerialSeatWiring(message);
         this.dirtySeconds = true;
         break;
       case "status":

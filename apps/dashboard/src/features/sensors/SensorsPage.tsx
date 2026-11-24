@@ -248,7 +248,6 @@ function SensorCard({
     >
       <div className="flex items-baseline justify-between gap-2 text-[12px]">
         <b className="font-mono font-semibold text-heading">C{sensor.channel}</b>
-        <span className="truncate text-muted">{sensor.id}</span>
       </div>
       <div className="font-mono text-[26px] font-bold leading-none tabular-nums" style={{ color: v > PRESSED ? heatColor(norm) : "var(--color-body)" }}>
         {value ?? "—"}

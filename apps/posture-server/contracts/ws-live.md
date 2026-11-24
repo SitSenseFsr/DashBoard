@@ -34,7 +34,7 @@
     "seat": { "rows": 4, "cols": 4, "sensors": [ { "id": "S01", "channel": 0, "row": 0, "col": 0 } ] },
     "back": { "rows": 3, "cols": 2, "sensors": [ { "id": "B01", "channel": null, "row": 0, "col": 0 } ] }
   },
-  "seated": { "totalMin": 0.6, "minChannels": 2, "enterSeconds": 2, "leaveSeconds": 3 },
+  "seated": { "totalMin": 0.6, "minChannels": 1, "pressedShare": 0.25, "enterSeconds": 2, "leaveSeconds": 3 },
   "alert": { "thresholdMs": 30000, "method": "dashboard" },
   "user": { "id": 1, "name": "기본 사용자" },
   "baseline": { "id": 3, "createdAt": "2026-11-08T03:12:45.000Z" },
@@ -45,7 +45,7 @@
 - `source`: `"serial"`, `"mock"` 또는 `"replay"`(측정 CSV 재생, [measured-seconds.md](measured-seconds.md)). `"replay"`이면 재생하는 참가자가 바뀔 때마다 `user.name`이 그 참가자 ID로, `baseline`이 그 참가자의 것으로 바뀐다.
 - `layout.*.sensors[].channel`: `frame.raw`의 인덱스. 연결되지 않은 센서는 `null`.
 - `seated.totalMin`: 착석 판단에 쓰는 `second.total`의 최소값. 서버 설정값을 그대로 알려준다.
-- `seated.minChannels`: 착석으로 보이려면 1초 중앙값이 50을 넘는 채널이 이만큼 있어야 한다(빈 의자에서 센서 하나가 튀는 노이즈를 거른다).
+- `seated.minChannels`, `seated.pressedShare`: 1초 프레임 중 `pressedShare` 이상에서 50을 넘은 채널을 "눌림"으로 보고, 눌린 채널이 `minChannels`개 이상이어야 착석처럼 보인다. 한 프레임만 튀는 노이즈는 거르고, 접촉이 깜빡여 중앙값이 0인 채널도 눌림으로 센다.
 - `seated.enterSeconds`, `seated.leaveSeconds`: 착석처럼 보이는 1초가 연달아 `enterSeconds`번 와야 `seated`가 true가 되고, 빈 의자처럼 보이는 1초가 연달아 `leaveSeconds`번 와야 false가 된다(앉아 있을 때 값이 잠깐 끊겨도 자리 비움이 되지 않는다).
 - `alert.thresholdMs`: 기준 자세 이탈 알림 기준. 지금 앉은 사용자의 `threshold_sec`(기본 30초, 상세설계서 4.4.3).
 - `alert.method`: 그 사용자의 알림 방식. `"dashboard"` 또는 `"vibration"`. 진동은 펌웨어 명령이 정해지기 전까지 실제로 보내지 않는다.
@@ -110,7 +110,8 @@
 - `median`: 채널별 1초 중앙값(상세설계서 3.2.1). 길이와 순서는 `frame.raw`와 같다.
 - `norm`: `median / 4095` (0~1).
 - `total`: `norm`의 합. 착석 판단에 쓴다.
-- `seated`: 디바운스된 착석 상태(`sensors/presence.py`). 1초가 "착석처럼 보임" = `total >= hello.seated.totalMin` 이고 중앙값 > 50인 채널이 `hello.seated.minChannels`개 이상. 상태는 반대 증거가 `enterSeconds`/`leaveSeconds`초 연속일 때만 바뀐다. 그래서 `seated`가 true인데 그 1초의 `total`이 작을 수 있다(값 끊김을 버티는 중).
+- `seated`: 디바운스된 착석 상태(`sensors/presence.py`). 1초가 "착석처럼 보임" = 눌린 채널(`hello.seated.pressedShare` 기준)이 `minChannels`개 이상이고 `presence.load >= totalMin`. 상태는 반대 증거가 `enterSeconds`/`leaveSeconds`초 연속일 때만 바뀐다. 그래서 `seated`가 true인데 그 1초의 `total`이 작을 수 있다(값 끊김을 버티는 중).
+- `presence`: 이번 1초의 착석 근거. `channels` 눌린 채널 수, `load` 그 채널들의 눌린 샘플 중앙값(0~1) 합. 옛 서버나 측정 재생 경로에서는 `null`일 수 있다.
 - `cop`: 압력 중심. `norm`을 가중치로 한 격자 좌표의 평균을 `-1~1`로 바꾼 값. `x`는 왼쪽 `-1` → 오른쪽 `+1`, `y`는 앞 `-1` → 뒤 `+1`. 미착석이면 `null`.
 - `balance.leftRight`: 상세설계서 f1 `(S_L − S_R) / (S_L + S_R + ε)`. 왼쪽 2열이 `S_L`, 오른쪽 2열이 `S_R`. 양수면 왼쪽이 무겁다.
 - `balance.frontBack`: 상세설계서 f2 `(S_F − S_B) / (S_F + S_B + ε)`. 앞 2행이 `S_F`, 뒤 2행이 `S_B`. 양수면 앞쪽이 무겁다.

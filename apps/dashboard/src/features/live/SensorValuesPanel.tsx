@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveFrames, useLiveSeconds } from "@/api/live";
+import type { SeatedRule } from "@/api/live/types";
 import { heatColor, heatTextColor } from "@/lib/heatColor";
 import { setSetting } from "@/lib/settings";
 import { sensorOrigin } from "@/features/sensors/origin";
@@ -80,12 +81,15 @@ export function SensorValuesPanel() {
         <span className="text-center text-[11px] text-muted">뒤</span>
       </div>
 
-      {origin.real && seconds.lastSecond ? <SeatedCheck
-          total={seconds.lastSecond.total}
+      {origin.real && seconds.lastSecond ? (
+        <SeatedCheck
           seated={seconds.lastSecond.seated}
-          pressed={seconds.lastSecond.median.filter((v) => v > PRESSED).length}
+          // 새 서버는 판정에 쓴 근거를 보낸다. 옛 서버면 중앙값으로 어림한다
+          load={seconds.lastSecond.presence?.load ?? seconds.lastSecond.total}
+          channels={seconds.lastSecond.presence?.channels ?? seconds.lastSecond.median.filter((v) => v > PRESSED).length}
           rule={seconds.hello?.seated ?? null}
-        /> : null}
+        />
+      ) : null}
 
       <p className="text-[11px] leading-4 text-muted">
         ADC 원시값(0~4095), 보정된 무게가 아닙니다. 빨간 테두리는 4095 포화, 주황 테두리는 접촉 불량으로 본 채널입니다.
@@ -104,17 +108,17 @@ export function SensorValuesPanel() {
 }
 
 /**
- * 서버가 이번 1초를 "앉음"으로 본 근거: 채널별 1초 중앙값을 0~1로 나눠 더한 합계가 기준 이상인가.
- * 손으로 한두 개를 잠깐 누르면 중앙값이 0으로 남아 "자리 비움"이 되는 이유를 보여 준다.
+ * 서버가 이번 1초를 "앉음"으로 본 근거(second.presence): 눌린 센서 수와 그 부하 합이 기준 이상인가.
+ * 센서 값이 보이는데 아바타가 없을 때(seated = false) 그 이유를 보여 준다.
  */
-function SeatedCheck({ total, seated, pressed, rule }: {
-  total: number;
+function SeatedCheck({ seated, load, channels, rule }: {
   seated: boolean;
-  pressed: number;
-  rule: { totalMin: number; minChannels?: number; enterSeconds?: number; leaveSeconds?: number } | null;
+  load: number;
+  channels: number;
+  rule: SeatedRule | null;
 }) {
   const min = rule?.totalMin ?? null;
-  const ratio = min ? Math.min(1, total / min) : seated ? 1 : 0;
+  const ratio = min ? Math.min(1, load / min) : seated ? 1 : 0;
   return (
     <div className="flex flex-col gap-1.5 rounded-[10px] border border-card-border px-3 py-2.5">
       <div className="flex items-baseline justify-between text-[12px]">
@@ -122,8 +126,8 @@ function SeatedCheck({ total, seated, pressed, rule }: {
         <span className="font-mono">
           <b className={seated ? "font-semibold text-success" : "font-semibold text-warning"}>{seated ? "앉음" : "자리 비움"}</b>
           <span className="text-muted">
-            {" "}· 합계 {total.toFixed(2)}{min !== null ? ` / ${min.toFixed(2)}` : ""}
-            {rule?.minChannels ? ` · 눌림 ${pressed} / ${rule.minChannels}개` : ""}
+            {" "}· 부하 {load.toFixed(2)}{min !== null ? ` / ${min.toFixed(2)}` : ""}
+            {rule?.minChannels ? ` · 눌린 센서 ${channels} / ${rule.minChannels}개` : ""}
           </span>
         </span>
       </div>
@@ -132,7 +136,7 @@ function SeatedCheck({ total, seated, pressed, rule }: {
       </div>
       <p className="text-[11px] leading-4 text-muted">
         {rule?.minChannels
-          ? `1초 중앙값 합계가 기준을 넘고 센서 ${rule.minChannels}개 이상이 눌린 1초가 ${rule.enterSeconds}초 이어져야 앉음, 아닌 1초가 ${rule.leaveSeconds}초 이어져야 자리 비움이 됩니다. 센서 하나만 튀는 노이즈나 잠깐의 끊김으로는 바뀌지 않습니다.`
+          ? `1초 프레임의 ${Math.round((rule.pressedShare ?? 0.25) * 100)}% 넘게 눌린 센서가 ${rule.minChannels}개 이상이고 그 부하 합이 기준을 넘는 1초가 ${rule.enterSeconds}초 이어지면 앉음, 아닌 1초가 ${rule.leaveSeconds}초 이어지면 자리 비움입니다. 한 프레임만 튀는 노이즈는 무시하고, 접촉이 깜빡여도 눌린 것으로 셉니다.`
           : "1초 동안의 채널별 중앙값(0~1)을 더한 값입니다. 센서를 0.5초 넘게 누르거나 실제로 앉아야 기준을 넘습니다."}
       </p>
     </div>
