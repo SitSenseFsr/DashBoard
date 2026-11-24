@@ -166,7 +166,10 @@ export function SensorsPage() {
           <Side>{fromFront ? "오른쪽" : "왼쪽"}</Side>
           <div className="grid min-w-0 flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}>
             {rows.flat().map((s, i) =>
-              s && s.channel !== null ? (
+              // 센서가 없는 칸(13개 배치의 빈자리)은 비워 둔다
+              !s ? (
+                <div key={`empty-${i}`} aria-hidden />
+              ) : s.channel !== null ? (
                 <SensorCard
                   key={s.id}
                   sensor={s}

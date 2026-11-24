@@ -6,7 +6,8 @@ import { rotateSeat180, usesSerialSeatWiring } from "@/api/live/seatWiring";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
-import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
+import { gridCells } from "@/lib/barnes";
+import { decompose, pressureStats, similarity, synthesize, templatesFor, topPosture } from "@/lib/postureBlend";
 import { useApi, useQuery } from "@/api/rest";
 import { BaselineNotice } from "./BaselinePanels";
 import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
@@ -35,14 +36,14 @@ const AUTO_HOLD_MS = 1400;
 const DEMO_STEP_MS = 3200;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-/** 행 우선 16개 값을 layout의 채널 순서로 바꾼다(SeatHeatmap은 채널 순서를 받는다) */
+/** 행 우선 rows×cols 값을 layout의 채널 순서로 바꾼다(SeatHeatmap은 채널 순서를 받는다) */
 function toChannelOrder(grid: SensorGrid, values: readonly number[]): number[] {
   const out: number[] = [];
   for (const s of grid.sensors) if (s.channel !== null) out[s.channel] = values[s.row * grid.cols + s.col] ?? 0;
   return out;
 }
 
-/** Baseline의 센서별 평균을 행 우선 16개 값으로 바꾼다(아바타 혼합의 기준값) */
+/** Baseline의 센서별 평균을 행 우선 rows×cols 값으로 바꾼다(아바타 혼합의 기준값). 센서가 없는 칸은 0 */
 function baselineRowMajor(grid: SensorGrid, mean: Record<string, number>): number[] {
   const out = new Array<number>(grid.rows * grid.cols).fill(0);
   for (const s of grid.sensors) out[s.row * grid.cols + s.col] = mean[s.id] ?? 0;
@@ -62,17 +63,27 @@ function LiveSeatScene({
 }) {
   const norm = useFrameNorm(frames, lastSecondT);
   // 아바타는 앉은 직후의 압력을 기준으로 한 변화량을 키워서 움직인다(포화된 방석, avatarSignal.ts)
-  const weights = useAvatarWeights(frames, lastSecondT, grid, props.seated);
+  const motion = useAvatarWeights(frames, lastSecondT, grid, props.seated);
   const fromFrames = useMemo(() => {
     if (!norm) return null;
     const matrix = toMatrix(grid, norm);
     return { matrix, cop: props.seated ? pressureStats(matrix.flat(), grid.rows, grid.cols).cop : null };
   }, [norm, grid, props.seated]);
   const drive = useMemo<AvatarDrive>(
-    () => (weights && props.drive.kind === "blend" ? { kind: "blend", weights } : props.drive),
-    [weights, props.drive],
+    () => (motion && props.drive.kind === "blend" ? { kind: "blend", weights: motion.weights } : props.drive),
+    [motion, props.drive],
   );
-  return <SeatScene {...props} matrix={fromFrames?.matrix ?? props.matrix} cop={fromFrames ? fromFrames.cop : props.cop} drive={drive} />;
+  // 다리 꼬기는 압력으로 움직일 때(blend)만 보인다
+  const legCross = drive.kind !== "blend" ? 0 : motion ? motion.cross : (props.legCross ?? 0);
+  return (
+    <SeatScene
+      {...props}
+      matrix={fromFrames?.matrix ?? props.matrix}
+      cop={fromFrames ? fromFrames.cop : props.cop}
+      drive={drive}
+      legCross={legCross}
+    />
+  );
 }
 
 /** 오른쪽 압력 분포도 3D 뷰와 같은 frame 값으로 그린다 */
@@ -113,6 +124,9 @@ export function LivePage() {
   // (row 0 = 앞, col 0 = 왼쪽)이어야 하므로 180도 돌린 격자를 쓰고, 압력 분포는 다시 정면 모습으로 그린다
   const shownGrid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
   const grid = useMemo(() => (rewired ? rotateSeat180(shownGrid) : shownGrid), [rewired, shownGrid]);
+  // 센서가 있는 칸과, 그 위치에 맞춘 자세별 예시값(4×4 전체면 원래 예시값 그대로)
+  const cells = useMemo(() => gridCells(grid), [grid]);
+  const templates = useMemo(() => templatesFor(grid.rows, grid.cols, cells), [grid.rows, grid.cols, cells]);
   const { api } = useApi();
   const userId = hello?.user?.id;
   const baselineId = hello?.baseline?.id;
@@ -130,7 +144,7 @@ export function LivePage() {
   const [avatarSource] = useAvatarSource();
   const avatarFollowsPosture = followsPosture(avatarSource);
   const replayScore = useReplayScore(lastSecond);
-  const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0 });
+  const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0, cross: 0 });
   const [auto, setAuto] = useState(false);
   const [pickId, setPickId] = useState<PostureId>("P0");
   const [demo, setDemo] = useState(false);
@@ -217,7 +231,7 @@ export function LivePage() {
       const e = ease(Math.min(1, el / AUTO_MOVE_MS));
       if (now - lastSet > 50) {
         lastSet = now;
-        setSliders({ lr: from[0] + (to[0] - from[0]) * e, fb: from[1] + (to[1] - from[1]) * e, slump: from[2] + (to[2] - from[2]) * e });
+        setSliders((s) => ({ ...s, lr: from[0] + (to[0] - from[0]) * e, fb: from[1] + (to[1] - from[1]) * e, slump: from[2] + (to[2] - from[2]) * e }));
       }
       if (el > AUTO_MOVE_MS + AUTO_HOLD_MS) {
         k = (k + 1) % AUTO_KEYS.length;
@@ -267,13 +281,13 @@ export function LivePage() {
         serverPosture: seated ? (lastSecond?.posture?.id ?? null) : null,
       };
     }
-    const values = mode === "manual" ? synthesize(sliders.lr, sliders.fb, sliders.slump) : [...TEMPLATES[pickId]];
+    const values = mode === "manual" ? synthesize(sliders.lr, sliders.fb, sliders.slump, templates) : [...templates[pickId]];
     const matrix = Array.from({ length: grid.rows }, (_, r) => values.slice(r * grid.cols, r * grid.cols + grid.cols));
     const stats = pressureStats(values, grid.rows, grid.cols);
     return { matrix, values, seated: true, cop: stats.cop, balance: stats.balance, norm: toChannelOrder(grid, values), serverPosture: null };
-  }, [mode, grid, lastSecond, sliders, pickId, replayEntry, rewired]);
+  }, [mode, grid, lastSecond, sliders, pickId, replayEntry, rewired, templates]);
 
-  const sim = useMemo(() => (view.seated ? similarity(view.values) : null), [view]);
+  const sim = useMemo(() => (view.seated ? similarity(view.values, templates) : null), [view, templates]);
   // 실시간 모드(리플레이 아님)에서만 좌판 지도와 아바타를 20Hz frame으로 그린다
   const frameDisplay = mode === "live" && !replayEntry;
   const liveNow = frameDisplay;
@@ -286,8 +300,8 @@ export function LivePage() {
           : mode === "live" && avatarFollowsPosture && view.serverPosture
             ? // 서버가 확정한 자세대로 움직인다(개발자 도구에서 고른다). 판단이 없으면 아래 압력 패턴으로 돌아간다
               { kind: "pose", id: view.serverPosture }
-            : { kind: "blend", weights: decompose(view.values, mode === "live" && blendBase ? blendBase : undefined) },
-    [mode, pickId, view, blendBase, avatarFollowsPosture],
+            : { kind: "blend", weights: decompose(view.values, mode === "live" && blendBase ? blendBase : undefined, templates) },
+    [mode, pickId, view, blendBase, avatarFollowsPosture, templates],
   );
 
   // 보여 줄 자세: 서버가 판단한 자세 → 없으면 가장 가까운 패턴(실시간·직접 조작) → 고른 자세
@@ -348,6 +362,8 @@ export function LivePage() {
               grid={grid}
               lastSecondT={lastSecond?.t ?? null}
               matrix={view.matrix}
+              cells={cells}
+              legCross={mode === "manual" ? sliders.cross : 0}
               cop={view.cop}
               drive={drive}
               seated={view.seated}

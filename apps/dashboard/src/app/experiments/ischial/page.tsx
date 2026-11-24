@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
 import { toMatrix } from "@/components/charts/PressureHeatmap";
-import { barnesGrid, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
+import { barnesGrid, cellsKey, gridCells, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
 import { BONE_HALF_GAP, fitIschial } from "@/lib/ischialFit";
 import {
   HeightField3D,
@@ -21,26 +21,29 @@ export default function IschialExperimentPage() {
     () => toMatrix(grid, lastSecond?.norm),
     [grid, lastSecond],
   );
+  const cells = useMemo(() => gridCells(grid), [grid]);
+  const key = cellsKey(cells);
   const kernel = useMemo(
-    () => makeBarnesKernel(grid.rows, grid.cols),
-    [grid.rows, grid.cols],
+    () => makeBarnesKernel(grid.rows, grid.cols, cells),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 칸 목록은 key로 비교한다
+    [grid.rows, grid.cols, key],
   );
   const barnes = useMemo(
     () => barnesGrid(kernel, matrix, "fade"),
     [kernel, matrix],
   );
-  const fit = useMemo(() => fitIschial(matrix, kernel.n), [matrix, kernel.n]);
+  const fit = useMemo(
+    () => fitIschial(matrix, kernel.n, undefined, kernel.cells),
+    [matrix, kernel],
+  );
   const points = useMemo<SamplePoint[]>(() => {
     const xs = sensorAxis(grid.cols);
     const ys = sensorAxis(grid.rows);
-    return matrix.flatMap((row, r) =>
-      row.map((v, c) => ({
-        x: xs[c],
-        y: ys[r],
-        v: Number.isFinite(v) ? v : 0,
-      })),
-    );
-  }, [matrix, grid.rows, grid.cols]);
+    return kernel.cells.map(([r, c]) => {
+      const v = matrix[r]?.[c];
+      return { x: xs[c], y: ys[r], v: Number.isFinite(v) ? (v as number) : 0 };
+    });
+  }, [matrix, grid.rows, grid.cols, kernel]);
 
   return (
     <main className="mx-auto flex max-w-[1200px] flex-col gap-4 p-4">
@@ -91,7 +94,7 @@ export default function IschialExperimentPage() {
       <p className="text-sm opacity-70">
         오른쪽 곡면은 두 봉우리 사이 거리를 고정(
         {(BONE_HALF_GAP * 2).toFixed(2)}, 좌판 폭 40 cm와 좌골 간격 12.5 cm
-        가정)하고 높이·위치·폭만 센서 16개에 맞춘 것입니다. 잰 값이 아니라
+        가정)하고 높이·위치·폭만 좌판 센서 값에 맞춘 것입니다. 잰 값이 아니라
         모양을 가정한 추정이며, 센서 사이의 골짜기는 실제로 확인되지 않았습니다.
         오차가 크면 이 가정이 데이터와 맞지 않는다는 뜻입니다.
       </p>

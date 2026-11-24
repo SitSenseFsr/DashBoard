@@ -29,8 +29,8 @@ CREATE TABLE IF NOT EXISTS baseline (
 CREATE TABLE IF NOT EXISTS sensor_layout (
     sensor_id TEXT PRIMARY KEY,  -- S01~S16, B01~B06
     part      TEXT NOT NULL,     -- 'seat' | 'back'
-    side      TEXT NOT NULL,     -- 'left' | 'right'
-    region    TEXT NOT NULL,     -- 'front' | 'back' (등받이는 'upper' | 'lower')
+    side      TEXT NOT NULL,     -- 'left' | 'right' | 'center'(홀수 격자의 가운데 열)
+    region    TEXT NOT NULL,     -- 'front' | 'back' (등받이는 'upper' | 'lower'), 가운데 줄은 'center'
     pos_x     REAL NOT NULL,     -- -1(왼쪽) ~ 1(오른쪽)
     pos_y     REAL NOT NULL,     -- -1(앞/위) ~ 1(뒤/아래)
     channel   INTEGER            -- frame.raw 인덱스, 연결 전이면 NULL

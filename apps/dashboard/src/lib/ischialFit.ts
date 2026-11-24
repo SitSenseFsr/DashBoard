@@ -11,7 +11,7 @@
  * - h(좌골 사이 거리의 절반)는 고정한다. 센서 16개로는 h와 σ를 따로 알 수 없기 때문이다.
  * - 세기 aL, aR은 선형 최소제곱(음수 불가)으로, cy와 σ는 격자 탐색으로 정한다.
  */
-import { BARNES_GRID, sensorAxis } from "./barnes";
+import { allCells, BARNES_GRID, type Cell, sensorAxis } from "./barnes";
 
 /** 좌판 폭 40 cm, 좌골 간격 12.5 cm라는 가정(#32)에서 나온 값: 6.25 / 40 */
 export const BONE_HALF_GAP = 0.156;
@@ -82,29 +82,30 @@ function sumSq(
   return s;
 }
 
-/** matrix[row][col](0~1)에 두 봉우리 모델을 맞춘다. 센서가 없으면 null */
+/**
+ * matrix[row][col](0~1)에 두 봉우리 모델을 맞춘다. 센서가 없으면 null.
+ * cells를 주면 센서가 있는 칸만 쓴다(13개 배치처럼 빈 칸이 있는 격자).
+ */
 export function fitIschial(
   matrix: number[][],
   n = BARNES_GRID,
   halfGap = BONE_HALF_GAP,
+  cells?: readonly Cell[],
 ): IschialFit | null {
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
   if (!rows || !cols) return null;
+  const used = cells ?? allCells(rows, cols);
+  if (!used.length) return null;
 
   const xs = sensorAxis(cols);
   const ys = sensorAxis(rows);
-  const px: number[] = [];
-  const py: number[] = [];
-  const v: number[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const x = matrix[r]?.[c];
-      px.push(xs[c]);
-      py.push(ys[r]);
-      v.push(Number.isFinite(x) ? (x as number) : 0);
-    }
-  }
+  const px = used.map(([, c]) => xs[c]);
+  const py = used.map(([r]) => ys[r]);
+  const v = used.map(([r, c]) => {
+    const x = matrix[r]?.[c];
+    return Number.isFinite(x) ? (x as number) : 0;
+  });
 
   const xl = 0.5 - halfGap;
   const xr = 0.5 + halfGap;

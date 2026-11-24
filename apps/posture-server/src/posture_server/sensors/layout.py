@@ -1,7 +1,8 @@
 """SensorLayout: which frame channel sits where on the seat and back grids.
 
 The seed file lives at ``seeds/sensor_layout.json`` in the app folder. Row 0 is the front
-of the seat (top of the back), col 0 is the sitter's left.
+of the seat (top of the back), col 0 is the sitter's left. A grid may leave cells without a
+sensor (``seeds/sensor_layout_seat13.json`` puts 13 sensors on a 5x5 grid).
 """
 
 from __future__ import annotations
@@ -32,18 +33,24 @@ class Grid:
         return tuple(s for s in self.sensors if s.channel is not None)
 
     def left_channels(self) -> list[int]:
-        """Channels in the left half of the columns (S_L in f1)."""
-        return [s.channel for s in self.connected() if s.col < self.cols / 2]
+        """Channels left of the middle column (S_L in f1).
+
+        An odd grid's middle column is in neither half.
+        """
+        return [s.channel for s in self.connected() if s.col < (self.cols - 1) / 2]
 
     def right_channels(self) -> list[int]:
-        return [s.channel for s in self.connected() if s.col >= self.cols / 2]
+        return [s.channel for s in self.connected() if s.col > (self.cols - 1) / 2]
 
     def front_channels(self) -> list[int]:
-        """Channels in the front half of the rows (S_F in f2)."""
-        return [s.channel for s in self.connected() if s.row < self.rows / 2]
+        """Channels in front of the middle row (S_F in f2).
+
+        An odd grid's middle row is in neither half.
+        """
+        return [s.channel for s in self.connected() if s.row < (self.rows - 1) / 2]
 
     def back_channels(self) -> list[int]:
-        return [s.channel for s in self.connected() if s.row >= self.rows / 2]
+        return [s.channel for s in self.connected() if s.row > (self.rows - 1) / 2]
 
     def coordinates(self) -> dict[int, tuple[float, float]]:
         """Channel -> (x, y) in -1..1. x: left -1 → right +1, y: front -1 → back +1."""
