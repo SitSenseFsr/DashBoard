@@ -192,7 +192,7 @@ export function BodyRiskPanel({ snapshot, log, onClear }: { snapshot: RiskSnapsh
             })}
           </ol>
         ) : (
-          <p className="text-[12px] text-muted">부담 단계가 바뀌거나 뼈가 사라지면 여기에 시각과 이유가 남습니다.</p>
+          <p className="text-[12px] text-muted">기록 없음</p>
         )}
       </div>
       <p className="text-[11px] leading-5 text-muted">

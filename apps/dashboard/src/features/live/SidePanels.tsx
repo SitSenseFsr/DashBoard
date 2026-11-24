@@ -121,12 +121,10 @@ export function PressureMapPanel({
   grid,
   norm,
   cop,
-  caption = "센서 16개 값으로 칸 사이를 채운 추정치",
 }: {
   grid: SensorGrid;
   norm: readonly number[] | null;
   cop: CenterOfPressure | null;
-  caption?: string;
 }) {
   const [view, setView] = useMapView();
   return (
@@ -141,10 +139,7 @@ export function PressureMapPanel({
         ]}
       />
       {view === "flat" ? <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} /> : <PressureSurface grid={grid} norm={norm} />}
-      <div className="flex items-center justify-between gap-2">
-        <HeatLegend />
-        <span className="text-[11px] text-muted">{caption}</span>
-      </div>
+      <HeatLegend />
     </Panel>
   );
 }
@@ -170,10 +165,6 @@ function PressureSurface({ grid, norm }: { grid: SensorGrid; norm: readonly numb
       ) : (
         <p className="py-10 text-center text-[12px] text-muted">센서 값이 없습니다.</p>
       )}
-      <p className="text-center font-serif text-[11px] italic text-muted">
-        <span className="text-[#f87171]">x</span> 좌 → 우 · <span className="text-[#4ade80]">y</span> 앞 → 뒤 ·{" "}
-        <span className="text-[#60a5fa]">z</span> 압력(0~1) · 흰 점: 센서 값
-      </p>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] text-muted">곡면 모델</span>
         <PillToggle

@@ -85,7 +85,6 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
             {p.mode === "live" ? (
               <>
                 <Segmented label="실시간에서 아바타가 따르는 것" options={AVATAR_SOURCES} value={avatarSource} onChange={setAvatarSource} />
-                <p className="text-[12px] text-muted">자동은 학습 모델이 판단할 때 그 자세대로, 그 밖에는 압력 패턴으로 움직입니다. 판단이 없으면 늘 압력 패턴을 씁니다.</p>
               </>
             ) : null}
 
@@ -131,7 +130,6 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
           <div className="flex flex-col gap-3">
             <h3 className="text-[13px] font-semibold text-body">3D 화질</h3>
             <Segmented label="3D 화질" options={QUALITY_MODES} value={quality} onChange={setQuality} />
-            <p className="text-[12px] text-muted">가볍게는 해상도와 그림자를 낮춥니다. 자동은 느릴 때 스스로 가볍게 바꿉니다.</p>
           </div>
 
           <div className="flex flex-col gap-3">

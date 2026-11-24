@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
-import { rotateCop180, rotateSeat180, usesSerialSeatWiring } from "@/api/live/seatWiring";
+import { usesSerialSeatWiring } from "@/api/live/seatWiring";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
@@ -101,7 +101,7 @@ function LivePressureMap({
     [frameNorm, seated, grid],
   );
   return frameNorm ? (
-    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} caption="초당 20번 받은 값으로 그린 추정치. 자세 판단은 1초 단위" />
+    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} />
   ) : (
     <PressureMapPanel grid={grid} norm={norm} cop={cop} />
   );
@@ -112,8 +112,6 @@ export function LivePage() {
   const { hello, lastSecond, session } = useLiveSeconds();
   const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
   const rewired = usesSerialSeatWiring(hello);
-  // 실제 방석에서는 압력 분포가 앞뒤·좌우 반대로 보여 히트맵만 180도 돌려 그린다
-  const mapGrid = useMemo(() => (rewired ? rotateSeat180(grid) : grid), [rewired, grid]);
   const { api } = useApi();
   const userId = hello?.user?.id;
   const baselineId = hello?.baseline?.id;
@@ -379,11 +377,11 @@ export function LivePage() {
           <BalancePanel balance={view.balance} />
           <LivePressureMap
             frames={frameDisplay}
-            grid={mapGrid}
+            grid={grid}
             lastSecondT={lastSecond?.t ?? null}
             seated={view.seated}
             norm={view.norm}
-            cop={rewired ? rotateCop180(view.cop) : view.cop}
+            cop={view.cop}
           />
           <DevToolsPanel
             mode={mode}

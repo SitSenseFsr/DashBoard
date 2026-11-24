@@ -1,4 +1,4 @@
-import type { CenterOfPressure, HelloMessage, SensorGrid } from "./types";
+import type { HelloMessage } from "./types";
 
 /**
  * 실제 ESP32 방석의 좌판 배선 순서. 서버의 seeds/sensor_layout.json은 C0~C15를 줄마다 차례로
@@ -39,17 +39,4 @@ export function withSerialSeatWiring(hello: HelloMessage): HelloMessage {
     return { ...s, channel, id: idOf.get(channel) ?? s.id };
   });
   return { ...hello, layout: { ...hello.layout, seat: { ...seat, sensors } } };
-}
-
-/**
- * 압력 분포(히트맵)용 격자: 실제 방석에서 앞뒤·좌우가 반대로 보여 180도 돌려 그린다.
- * 센서 값 카드·3D 좌판은 그대로 둔다.
- */
-export function rotateSeat180(grid: SensorGrid): SensorGrid {
-  return { ...grid, sensors: grid.sensors.map((s) => ({ ...s, row: grid.rows - 1 - s.row, col: grid.cols - 1 - s.col })) };
-}
-
-/** rotateSeat180 격자에 맞춘 무게중심(좌우·앞뒤 부호를 뒤집는다) */
-export function rotateCop180(cop: CenterOfPressure | null): CenterOfPressure | null {
-  return cop ? { x: -cop.x, y: -cop.y } : null;
 }
