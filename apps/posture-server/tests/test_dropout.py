@@ -54,6 +54,19 @@ def test_missing_channel_holds_last_value_then_zero():
     assert s.median[1] == 0
 
 
+def test_channels_unloaded_by_a_posture_change_read_zero_after_two_seconds():
+    """Leaning forward without standing up takes the load off the back row. Those zeros look
+    like dropouts, so the upright values stay for the hold; it must not outlast 2 s."""
+    f = DropoutFiller(16)
+    summarize_second([loaded()] * 20, SEAT, 16, 0.6, f)
+    lean = [loaded(c0=0, c1=0, c9=0)] * 20
+    held = [summarize_second(lean, SEAT, 16, 0.6, f) for _ in range(2)]
+    assert [[s.median[k] for k in (0, 1, 9)] for s in held] == [[2000] * 3] * 2
+    after = summarize_second(lean, SEAT, 16, 0.6, f)
+    assert [after.median[k] for k in (0, 1, 9)] == [0, 0, 0]
+    assert after.missing == (0, 1, 9)  # still reported while the zeros last
+
+
 def test_standing_up_still_reads_empty_with_dropout_filler():
     f = DropoutFiller(16)
     summarize_second([loaded()] * 20, SEAT, 16, 0.6, f)

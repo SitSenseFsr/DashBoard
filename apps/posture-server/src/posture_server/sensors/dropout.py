@@ -9,6 +9,10 @@ contact (#85). Measured data showed such zeros on single channels for 1–2 s, s
 - A missing channel keeps its last valid median for up to ``HOLD_SECONDS``; after that it reads
   0 until the contact comes back. Missing channels are reported so the dashboard and
   Calibration can warn.
+- The hold is short on purpose. A channel that really loses its load when the sitter changes
+  posture without standing up looks the same as a dropout, so it keeps the previous posture's
+  value for the whole hold and the posture is judged that much late. 2 s covers the 1–2 s
+  flickers; a contact that stays lost longer reads 0, as it did after the hold before.
 
 Pure logic: no database or framework imports.
 """
@@ -20,7 +24,7 @@ import statistics
 from collections.abc import Sequence
 
 LOADED_MIN = 50
-HOLD_SECONDS = 10
+HOLD_SECONDS = 2
 
 
 def dropout_channels(raw: Sequence[int], channels: Sequence[int]) -> set[int]:
