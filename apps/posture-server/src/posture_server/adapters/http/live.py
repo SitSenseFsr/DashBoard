@@ -208,16 +208,25 @@ class LiveHub:
             self.config.total_min,
             self._dropouts,
         )
-        summary = self._presence.update(summary)
+        summary = self._presence.update(summary, raws)
         # A replay source knows what was sitting on the chair in this second (the true label).
         note = getattr(self.source, "second_note", None)
         replay = note(start_ms) if note is not None else None
         if self.monitor is None:
-            return [messages.second(end_ms, summary, replay=replay)]
+            return [
+                messages.second(end_ms, summary, replay=replay, presence=self._presence.last)
+            ]
         r = self.monitor.on_second(end_ms, summary)
         out = [
             messages.second(
-                end_ms, summary, r.posture, r.deviation_ms, r.alert, r.inference, replay
+                end_ms,
+                summary,
+                r.posture,
+                r.deviation_ms,
+                r.alert,
+                r.inference,
+                replay,
+                presence=self._presence.last,
             )
         ]
         if r.calibration is not None:

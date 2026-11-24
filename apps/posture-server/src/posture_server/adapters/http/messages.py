@@ -12,7 +12,7 @@ from posture_server.posture.model import Inference, ModelInfo
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
-from posture_server.sensors.presence import PresenceConfig
+from posture_server.sensors.presence import PRESSED_SHARE, PresenceConfig, SeatLoad
 
 NOMINAL_FRAME_HZ = 20
 ALERT_THRESHOLD_MS = 30_000
@@ -37,6 +37,7 @@ def seated_body(total_min: float, presence: PresenceConfig) -> dict[str, Any]:
     return {
         "totalMin": total_min,
         "minChannels": presence.min_channels,
+        "pressedShare": PRESSED_SHARE,
         "enterSeconds": presence.enter_seconds,
         "leaveSeconds": presence.leave_seconds,
     }
@@ -116,6 +117,7 @@ def second(
     alert: tuple[bool, int | None, str | None] | None = None,
     inference: Inference | None = None,
     replay: dict[str, Any] | None = None,
+    presence: SeatLoad | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "second",
@@ -126,6 +128,9 @@ def second(
         "norm": [round(v, DECIMALS) for v in s.norm],
         "total": round(s.total, DECIMALS),
         "seated": s.seated,
+        "presence": None
+        if presence is None
+        else {"channels": presence.channels, "load": round(presence.load, DECIMALS)},
         "cop": None
         if s.cop is None
         else {"x": round(s.cop[0], DECIMALS), "y": round(s.cop[1], DECIMALS)},

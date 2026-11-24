@@ -67,8 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument(
         "--seated-min-channels",
         type=int,
-        default=2,
-        help="pressed channels (median > 50) a second needs to look seated (default: 2)",
+        default=1,
+        help="channels pressed in >= 25%% of a second's frames needed to look seated (default: 1)",
     )
     serve.add_argument(
         "--seated-enter-s",
