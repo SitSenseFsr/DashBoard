@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { Activity, ChevronDown, ChevronRight } from "lucide-react";
 import { POSTURE_IDS, type PostureId } from "@/api/live/types";
 import { POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
 import { createStoredChoice } from "@/lib/storedChoice";
@@ -66,6 +67,17 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
 
       {open ? (
         <div id="dev-tools-body" className="flex flex-col gap-5 border-t border-card-border px-5 pb-[18px] pt-4">
+          <Link
+            href="/sensors"
+            className="flex h-10 items-center justify-between rounded-[10px] border border-card-border px-3.5 text-[13px] font-medium text-body hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading"
+          >
+            <span className="flex items-center gap-2">
+              <Activity className="size-4" aria-hidden />
+              센서 원시값 보기 (16채널)
+            </span>
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+
           <div className="flex flex-col gap-3">
             <h3 className="text-[13px] font-semibold text-body">아바타 입력</h3>
             <Segmented label="아바타 입력" options={MODES} value={p.mode} onChange={p.onMode} />

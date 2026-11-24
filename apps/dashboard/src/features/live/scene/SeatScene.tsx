@@ -188,40 +188,35 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   return (
     <section
       aria-label="3D 착석 뷰"
-      className="relative h-full min-h-[520px] overflow-hidden rounded-[18px] border border-card-border"
+      className="flex h-full min-h-[520px] flex-col overflow-hidden rounded-[18px] border border-card-border"
       style={{ background: "radial-gradient(ellipse at 50% 55%, #20252a 0%, #121417 72%)" }}
     >
-      <div ref={hostRef} className="absolute inset-0 touch-none" />
-      {loading !== "ready" ? (
-        <div className="absolute inset-0 flex items-center justify-center text-[14px] text-body">
-          {loading === "loading" ? "3D 모델 불러오는 중" : "3D 모델을 불러오지 못했습니다. 새로고침해 주세요."}
-        </div>
-      ) : null}
-
-      {/* 위쪽 줄: 좁으면 자세 표시와 버튼이 겹치지 않고 줄을 바꾼다. 빈 곳은 드래그가 3D 뷰로 지나간다 */}
-      <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-wrap items-start justify-between gap-2">
+      {/* 조작 줄: 3D 뷰 위에 띄우지 않고 따로 한 줄을 둬서 아바타를 가리지 않는다.
+          왼쪽은 보는 방법(시점, 인체 표시, 색), 오른쪽은 분석 겹치기(기준 자세, 부위 부담). 좁으면 줄을 바꾼다 */}
+      <div className="relative z-10 flex shrink-0 flex-wrap items-center gap-2 border-b border-card-border bg-[rgba(14,16,18,0.6)] px-3 py-2.5">
         {/* 넓은 화면에서는 오른쪽 "현재 자세" 카드가 바로 옆에 있어 숨긴다. 좁은 화면에서는 카드가 아래로 내려가므로 보인다 */}
         <div
           aria-live="polite"
-          className="pointer-events-auto flex items-center lg:hidden gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
+          className="flex basis-full items-center gap-2.5 px-1 pb-0.5 text-[13px] text-body lg:hidden"
         >
           <span className="size-2.5 rounded-full" style={{ background: status.color }} />
           {status.caption} {status.code ? <b className="font-mono font-semibold text-heading">{status.code}</b> : null}
           <strong className="text-[15px] text-heading">{status.name}</strong>
         </div>
-        {/* 시점과 인체 표시는 아이콘 묶음 하나로 두고(이름은 툴팁), 부위 부담 보기만 글자 버튼으로 둔다 */}
-        <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-2">
-          <div className="flex items-center gap-1 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] p-1">
-            <IconSeg
-              label="시점"
-              options={VIEWS.map((v, i) => ({ value: i, label: v.label, icon: <ViewGlyph face={v.face} /> }))}
-              value={view}
-              onChange={setView}
-            />
-            <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border" />
-            <IconSeg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
-          </div>
+        {/* 시점과 인체 표시는 아이콘 묶음 하나로 두고(이름은 툴팁), 색 고르기를 옆에 붙인다 */}
+        <div className="flex items-center gap-1 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] p-1">
+          <IconSeg
+            label="시점"
+            options={VIEWS.map((v, i) => ({ value: i, label: v.label, icon: <ViewGlyph face={v.face} /> }))}
+            value={view}
+            onChange={setView}
+          />
+          <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border" />
+          <IconSeg label="인체 표시" options={BODY_MODES} value={bodyMode} onChange={setBodyMode} />
+          <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border" />
           <AvatarColorPicker value={avatarColor} onChange={setAvatarColor} />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
             aria-pressed={ghostOn}
@@ -243,6 +238,14 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
           </button>
         </div>
       </div>
+
+      <div className="relative min-h-0 flex-1">
+      <div ref={hostRef} className="absolute inset-0 touch-none" />
+      {loading !== "ready" ? (
+        <div className="absolute inset-0 flex items-center justify-center text-[14px] text-body">
+          {loading === "loading" ? "3D 모델 불러오는 중" : "3D 모델을 불러오지 못했습니다. 새로고침해 주세요."}
+        </div>
+      ) : null}
 
       <div className="absolute bottom-4 left-4 hidden max-w-[50%] rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[12px] text-body sm:block">
         {riskOn ? (
@@ -268,6 +271,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
         <span>압력 0.00</span>
         <span className="h-2 w-[140px] rounded-full" style={{ background: HEAT_GRADIENT_CSS }} aria-hidden />
         <span>1.00</span>
+      </div>
       </div>
     </section>
   );
@@ -304,7 +308,7 @@ function AvatarColorPicker({ value, onChange }: { value: string; onChange: (v: (
         aria-label={`아바타 색: ${current.label}`}
         title="아바타 색 바꾸기"
         onClick={() => setOpen((v) => !v)}
-        className="flex h-[42px] items-center gap-1.5 rounded-[10px] border border-card-border bg-[rgba(14,16,18,0.82)] px-3 text-[13px] font-medium text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading"
+        className="flex h-8 items-center gap-1.5 rounded-[7px] px-2 text-body transition-colors hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-expanded:bg-chip aria-expanded:text-heading"
       >
         <Palette className="size-4" aria-hidden />
         <span className="size-3.5 rounded-full border border-white/30" style={{ background: hexCss(current.hex) }} aria-hidden />
@@ -313,7 +317,7 @@ function AvatarColorPicker({ value, onChange }: { value: string; onChange: (v: (
         <div
           role="radiogroup"
           aria-label="아바타 색"
-          className="absolute right-0 top-[48px] z-10 grid w-[188px] grid-cols-4 gap-2 rounded-xl border border-card-border bg-[rgba(14,16,18,0.94)] p-3 shadow-lg"
+          className="absolute left-0 top-[42px] z-20 grid w-[188px] grid-cols-4 gap-2 rounded-xl border border-card-border bg-[rgba(14,16,18,0.94)] p-3 shadow-lg"
         >
           {AVATAR_COLORS.map((c) => (
             <button

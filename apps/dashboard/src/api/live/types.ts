@@ -47,7 +47,8 @@ export interface HelloMessage {
   channelCount: number;
   frameHz: number;
   layout: SensorLayout;
-  seated: { totalMin: number };
+  /** minChannels·enterSeconds·leaveSeconds는 노이즈에 강한 착석 판정을 하는 서버만 보낸다 */
+  seated: { totalMin: number; minChannels?: number; enterSeconds?: number; leaveSeconds?: number };
   alert: { thresholdMs: number; method?: "dashboard" | "vibration" };
   /** 지금 의자에 앉은 사용자(프로필). 브라우저 mock과 예전 서버에는 없다 */
   user?: { id: number; name: string } | null;

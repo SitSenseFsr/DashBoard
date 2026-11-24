@@ -10,6 +10,7 @@ import { useApi, useQuery } from "@/api/rest";
 import { BaselineNotice } from "./BaselinePanels";
 import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
+import { SensorValuesPanel } from "./SensorValuesPanel";
 import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
 import { useFrameNorm } from "./frameView";
 import { POSTURE_WORDS } from "@/lib/postureWords";
@@ -367,6 +368,7 @@ export function LivePage() {
             replayScore={liveNow ? replayScore : null}
             avatarFollowsPosture={avatarFollowsPosture}
           />
+          <SensorValuesPanel />
           {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
           <BalancePanel balance={view.balance} />
           <LivePressureMap
