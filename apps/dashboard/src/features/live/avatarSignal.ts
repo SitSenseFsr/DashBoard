@@ -17,18 +17,21 @@ import { FRAME_SMOOTH_MS, IDLE_INTERVAL_MS, smoothFrames, STALE_MS } from "./fra
  *      평균해 뺀다. 앉으면 거의 다 4000 근처(포화)라 기우는 쪽 값은 더 오를 데가 없고, 반대쪽이 빠지는 것만 보인다.
  *      그래서 비율보다 이 신호가 훨씬 크다(2026-11-24 자세별 녹화: 오른쪽 기울기 U01 −0.36 → −0.46, U02 −0.02 → −0.25).
  *      UNLOAD_DEADBAND를 빼고 UNLOAD_GAIN배 해서 약 0.15 빠지면 그 방향 자세가 끝까지 나온다.
- *      기준이 UNLOAD_MIN_REF보다 약한 센서(안 닿는 자리)는 빼고, 가운데 열·줄은 어느 쪽에도 넣지 않는다.
+ *      기준이 UNLOAD_MIN_REF보다 약한 센서(안 닿는 자리)는 빼고, 가운데 열·줄은 좌우에 넣지 않는다.
+ *      센서 하나는 UNLOAD_CAP까지만 센다. 엉덩이 가장자리 센서 하나가 자세를 조금만 바꿔도 0까지 빠지는 사람이
+ *      있어서다(2026-11-24 13개 배치 녹화 4명: 김성현 C5, 안동철 C6).
+ *      앞뒤는 가운데 열과, 왼쪽·오른쪽 중 덜 빠진 쪽만 본다. 옆으로 기울면 그쪽 앞뒤가 같이 빠지는데 그건 앞뒤 기울기가
+ *      아니다. 뒤로 기대면 앞 가운데(C6)가 빠지는 것이 3명에게 공통이었다.
  *   2) 무게 비율(balance): (지금 − 기준)에서 DEADBAND를 빼고 GAIN배. 기준보다 약 0.12 기울면 끝까지 나온다.
  *      포화되지 않은 자리(뒤로 기대기 등)는 이쪽이 더 잘 보인다.
  *   좌우는 P3·P4, 앞뒤는 P1·P2로 섞고, 두 축 중 작은 쪽은 큰 쪽 대비 비율의 제곱만큼 줄여 한 방향 기울기가
  *   다른 자세와 섞이지 않게 한다(옆으로 기울면 앞쪽도 조금 빠진다). 한 번에 튀지 않게 LEAN_TAU_MS로 살짝 부드럽게 한다.
- * - 다리를 꼬면 올린 허벅지 쪽 앞 센서가 빠져서 옆이나 뒤로 기운 것처럼 보인다. 그래서 꼰 정도만큼 덜 눌림의
- *   좌우에서는 앞쪽 절반을, 앞뒤에서는 올린 다리 쪽 앞 센서를 덜 세고, 비율 신호는 그만큼 줄인다.
+ * - 다리를 꼬면 올린 다리 쪽 허벅지와 엉덩이까지 들려서 반대쪽으로 기운 것처럼 보인다(녹화 3명 모두).
+ *   그래서 꼰 정도만큼 기울기 신호를 줄인다. 꼬고 있는 동안은 다리 꼬기 자세가 보인다.
  * - 접촉 불량: 순간 0인 값은 빼고(smoothFrames skipDropouts), 못 읽은 채널은 HOLD_MS까지 직전 값을 쓴다.
- * - 다리 꼬기: 위로 올린 다리의 허벅지가 좌판에서 떠서 그쪽 앞 센서가 덜 눌린다(2026-11-24 13개 배치 측정:
- *   오른다리를 꼬면 C11·C12, 왼다리를 꼬면 C4·C7이 덜 들어왔다). 좌우 허벅지(앞쪽 절반) 무게 차이를 쓰고,
- *   몸을 옆으로 기울일 때 같이 생기는 엉덩이(뒤쪽 절반) 차이는 CROSS_REAR_K만큼 뺀다. 기준을 잡지 않으므로
- *   꼰 채로 앉아도, 오래 꼬고 있어도 그대로 보인다.
+ * - 다리 꼬기: 위로 올린 다리의 허벅지가 좌판에서 떠서 그쪽 앞·가운데 줄 센서가 거의 0이 된다(오른다리 C11·C12·C9,
+ *   왼다리 C4·C7·C2). 앞·가운데 줄에서 가벼운 쪽 합 ÷ 무거운 쪽 합이 꼬면 0.05~0.38, 옆으로 기울면 0.4 이상이라
+ *   1 − 그 비율로 판단한다(thighCrossScore). 기준을 잡지 않으므로 꼰 채로 앉아도, 오래 꼬고 있어도 그대로 보인다.
  */
 export const AVATAR_GAIN = 10;
 const DEADBAND = 0.015;
@@ -37,15 +40,18 @@ export const UNLOAD_GAIN = 8;
 const UNLOAD_DEADBAND = 0.02;
 /** 기준이 이보다 약한 센서는 덜 눌림 평균에서 뺀다(0~1) */
 const UNLOAD_MIN_REF = 0.15;
+/** 센서 하나의 덜 눌림은 이만큼까지만 센다. 엉덩이 가장자리 센서 하나가 혼자 0까지 빠져 자세가 뒤집히지 않게 한다 */
+const UNLOAD_CAP = 0.2;
 const SETTLE_SKIP_MS = 1000;
 const SETTLE_MS = 3000;
 const LEAN_TAU_MS = 200;
 const HOLD_MS = 1500;
 const DRIFT_TAU_MS = 60_000;
-/** 다리 꼬기: |앞쪽 좌우 차이 − CROSS_REAR_K × 뒤쪽 좌우 차이|가 START부터 보이기 시작해 FULL에서 끝까지 꼰다 */
-const CROSS_START = 0.3;
-const CROSS_FULL = 0.6;
-const CROSS_REAR_K = 0.5;
+/** 다리 꼬기: |thighCrossScore|가 START부터 보이기 시작해 FULL에서 끝까지 꼰다 */
+const CROSS_START = 0.55;
+const CROSS_FULL = 0.65;
+/** 무거운 쪽 앞 센서 평균이 이보다 약하면(앞쪽이 거의 빔) 다리 꼬기를 보지 않는다(0~1) */
+const CROSS_MIN_FRONT = 0.25;
 const CROSS_TAU_MS = 400;
 /**
  * 지금 자세 카드에 보일 자세. 아바타가 그 자세 쪽으로 SHOW_ENTER 이상 움직이면 그 자세로 바꾸고,
@@ -119,10 +125,13 @@ export function unloadLean(
   const thigh = 1 - Math.min(1, Math.abs(cross));
   const midR = (rows - 1) / 2;
   const midC = (cols - 1) / 2;
-  const side = { l: [0, 0], r: [0, 0], f: [0, 0], b: [0, 0] };
-  const add = (acc: number[], u: number, w: number) => {
-    acc[0] += w * u;
-    acc[1] += w;
+  // [합, 무게]: 좌우 절반, 앞뒤 절반의 왼쪽·오른쪽·가운데 열
+  const acc = () => [0, 0];
+  const lr = { l: acc(), r: acc() };
+  const half = { f: { l: acc(), r: acc(), c: acc() }, b: { l: acc(), r: acc(), c: acc() } };
+  const add = (a: number[], u: number, w = 1) => {
+    a[0] += w * u;
+    a[1] += w;
   };
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -130,45 +139,49 @@ export function unloadLean(
       const base = ref[k] ?? 0;
       const x = values[k];
       if (!(base >= UNLOAD_MIN_REF) || !Number.isFinite(x)) continue;
-      const u = Math.min(1, Math.max(0, (base - x) / base));
-      const front = r < midR;
-      const raised = (cross > 0 && c > midC) || (cross < 0 && c < midC);
-      if (c < midC) add(side.l, u, front ? thigh : 1);
-      else if (c > midC) add(side.r, u, front ? thigh : 1);
-      if (front) add(side.f, u, raised ? thigh : 1);
-      else if (r > midR) add(side.b, u, 1);
+      const u = Math.min(UNLOAD_CAP, Math.max(0, (base - x) / base));
+      if (c < midC) add(lr.l, u);
+      else if (c > midC) add(lr.r, u);
+      if (r === midR) continue;
+      const h = r < midR ? half.f : half.b;
+      add(c < midC ? h.l : c > midC ? h.r : h.c, u);
     }
   }
   const mean = (a: number[]) => (a[1] > 0 ? a[0] / a[1] : 0);
-  return { lr: mean(side.r) - mean(side.l), fb: mean(side.b) - mean(side.f) };
+  // 앞뒤는 가운데 열과, 왼쪽·오른쪽 중 덜 빠진 쪽만 본다. 옆으로 기울면 한쪽 앞뒤가 같이 빠지는데 그건 앞뒤 기울기가 아니다
+  const common = (h: { l: number[]; r: number[]; c: number[] }) => {
+    const parts = [h.c[1] > 0 ? mean(h.c) : null, h.l[1] > 0 && h.r[1] > 0 ? Math.min(mean(h.l), mean(h.r)) : null]
+      .filter((x): x is number => x !== null);
+    return parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : 0;
+  };
+  // 다리를 꼬면 꼰 쪽 허벅지·엉덩이가 들려서 생기는 변화라 기울기로 보지 않는다
+  return { lr: thigh * (mean(lr.r) - mean(lr.l)), fb: thigh * (common(half.b) - common(half.f)) };
 }
 
 /**
  * 다리 꼬기 점수(−1~1). + = 오른쪽 허벅지가 가벼움(오른다리를 위로 꼼), − = 왼쪽 허벅지가 가벼움.
- * values는 행 우선(row 0 = 앞, col 0 = 앉은 사람의 왼쪽). 가운데 열·줄은 쓰지 않는다.
+ * 앞쪽 절반과 가운데 줄에서 가벼운 쪽 합 ÷ 무거운 쪽 합을 1에서 뺀 값이다. 2026-11-24 13개 배치 녹화(3명)에서
+ * 다리를 꼬면 0.62~1.0, 옆으로 기울면 그쪽 앞도 같이 빠지지만 0.6 이하였다(안동철 오른쪽 기울기가 가장 가까웠다).
+ * values는 행 우선(row 0 = 앞, col 0 = 앉은 사람의 왼쪽). 가운데 열은 쓰지 않는다. 앞쪽이 거의 비면 0.
  */
 export function thighCrossScore(values: readonly number[], rows: number, cols: number): number {
   const midR = (rows - 1) / 2;
   const midC = (cols - 1) / 2;
   let fl = 0;
   let fr = 0;
-  let bl = 0;
-  let br = 0;
-  for (let r = 0; r < rows; r++) {
+  let n = 0;
+  for (let r = 0; r <= midR; r++) {
     for (let c = 0; c < cols; c++) {
       const x = values[r * cols + c] ?? 0;
-      if (!Number.isFinite(x) || c === midC || r === midR) continue;
-      if (r < midR) {
-        if (c < midC) fl += x;
-        else fr += x;
-      } else if (c < midC) bl += x;
-      else br += x;
+      if (!Number.isFinite(x) || c === midC) continue;
+      if (c < midC) fl += x;
+      else fr += x;
+      n++;
     }
   }
-  const eps = 1e-6;
-  const front = (fl - fr) / (fl + fr + eps);
-  const rear = (bl - br) / (bl + br + eps);
-  return front - CROSS_REAR_K * rear;
+  const heavy = Math.max(fl, fr);
+  if (n === 0 || heavy < (CROSS_MIN_FRONT * n) / 2) return 0;
+  return Math.sign(fl - fr) * (1 - Math.min(fl, fr) / heavy);
 }
 
 /** 다리 꼬기 점수를 0~1 크기(부호 유지)로 바꾼다 */
