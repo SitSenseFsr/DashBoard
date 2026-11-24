@@ -32,8 +32,12 @@ def test_run_experiment_covers_every_combination(make_manifest):
 
 def test_holdout_split(make_manifest):
     ds = load_dataset(make_manifest())
-    protocol = {**PROTOCOL, "models": ["decision_tree"], "input_configs": ["A"],
-                "split": {"type": "holdout", "test_subjects": ["U03"]}}
+    protocol = {
+        **PROTOCOL,
+        "models": ["decision_tree"],
+        "input_configs": ["A"],
+        "split": {"type": "holdout", "test_subjects": ["U03"]},
+    }
     (r,) = run_experiment(ds, protocol)
     assert [f["fold"] for f in r["folds"]] == ["holdout"]
     assert sum(sum(row) for row in r["pooled"]["confusion_matrix"]) == 6 * 2 * 30
@@ -82,3 +86,42 @@ def test_cli_run_and_error_exit(make_manifest, tmp_path, capsys):
     assert "saved:" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="error:"):
         main(["run", str(protocol), "--manifest", str(tmp_path / "missing.yaml")])
+
+
+def test_export_scores_the_model_on_excluded_measured_subjects(make_manifest, tmp_path):
+    ds = load_dataset(make_manifest(n_subjects=4))
+    out = export_artifact(ds, "B", "decision_tree", tmp_path / "a", exclude_subjects=("U03",))
+    ev = json.loads((out / "meta.json").read_text())["evaluation"]
+    assert ev["test_subjects"] == ["U03"] and ev["n_samples"] == 6 * 2 * 30
+    assert 0 <= ev["accuracy"] <= 1 and set(ev["recall"]) == {"P0", "P1", "P2", "P3", "P4", "P5"}
+    out = export_artifact(ds, "B", "decision_tree", tmp_path / "b")
+    assert json.loads((out / "meta.json").read_text())["evaluation"] is None
+
+
+def test_cli_export_all_writes_one_folder_per_model(make_manifest, tmp_path, capsys):
+    manifest = make_manifest(n_subjects=3)
+    main(
+        [
+            "export",
+            "--input-config",
+            "B",
+            "--model",
+            "all",
+            "--out",
+            str(tmp_path / "models"),
+            "--manifest",
+            str(manifest),
+            "--exclude-subject",
+            "U02",
+        ]
+    )
+    assert capsys.readouterr().out.count("saved:") == 5
+    assert sorted(p.name for p in (tmp_path / "models").iterdir()) == [
+        "decision_tree-B",
+        "knn-B",
+        "logistic_regression-B",
+        "random_forest-B",
+        "svm-B",
+    ]
+    meta = json.loads((tmp_path / "models" / "svm-B" / "meta.json").read_text())
+    assert meta["evaluation"]["test_subjects"] == ["U02"]

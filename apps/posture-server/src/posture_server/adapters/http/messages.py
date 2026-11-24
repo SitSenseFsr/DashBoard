@@ -8,9 +8,11 @@ from typing import Any
 from posture_server import __version__
 from posture_server.adapters.source import SerialSnapshot
 from posture_server.baseline.calibration import CalibrationStatus
+from posture_server.posture.model import Inference, ModelInfo
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
+from posture_server.sensors.presence import PresenceConfig
 
 NOMINAL_FRAME_HZ = 20
 ALERT_THRESHOLD_MS = 30_000
@@ -31,15 +33,26 @@ def dumps(message: dict[str, Any]) -> str:
     return json.dumps(message, ensure_ascii=False, separators=(",", ":"))
 
 
+def seated_body(total_min: float, presence: PresenceConfig) -> dict[str, Any]:
+    return {
+        "totalMin": total_min,
+        "minChannels": presence.min_channels,
+        "enterSeconds": presence.enter_seconds,
+        "leaveSeconds": presence.leave_seconds,
+    }
+
+
 def hello(
     source: str,
     channel_count: int,
     layout: SensorLayout,
     total_min: float,
+    presence: PresenceConfig | None = None,
     user: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
     threshold_ms: int = ALERT_THRESHOLD_MS,
     alert_method: str = "dashboard",
+    model: ModelInfo | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "hello",
@@ -48,10 +61,35 @@ def hello(
         "channelCount": channel_count,
         "frameHz": NOMINAL_FRAME_HZ,
         "layout": layout.to_dict(),
-        "seated": {"totalMin": total_min},
+        "seated": seated_body(total_min, presence or PresenceConfig()),
         "alert": {"thresholdMs": threshold_ms, "method": alert_method},
         "user": user,
         "baseline": baseline,
+        "model": None if model is None else model_body(model),
+    }
+
+
+def model_body(m: ModelInfo) -> dict[str, Any]:
+    """Shared by ``hello.model`` and REST ``/api/models``."""
+    return {
+        "id": m.id,
+        "kind": m.kind,
+        "name": m.name,
+        "inputConfig": m.input_config,
+        "nFeatures": m.n_features,
+        "classes": list(m.classes),
+        "nSamples": m.n_samples,
+        "trainedSubjects": m.trained_subjects,
+        "createdAt": m.created_at,
+        "evaluation": None
+        if m.evaluation is None
+        else {
+            "accuracy": m.evaluation.accuracy,
+            "macroF1": m.evaluation.macro_f1,
+            "nSamples": m.evaluation.n_samples,
+            "testSubjects": m.evaluation.test_subjects,
+            "recall": m.evaluation.recall,
+        },
     }
 
 
@@ -76,11 +114,14 @@ def second(
     posture: str | None = None,
     deviation_ms: int = 0,
     alert: tuple[bool, int | None, str | None] | None = None,
+    inference: Inference | None = None,
+    replay: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "type": "second",
         "t": t_ms,
         "frames": s.frames,
+        "missing": list(s.missing),
         "median": s.median,
         "norm": [round(v, DECIMALS) for v in s.norm],
         "total": round(s.total, DECIMALS),
@@ -99,6 +140,16 @@ def second(
         "alert": None
         if alert is None
         else {"active": alert[0], "sinceMs": alert[1], "postureId": alert[2]},
+        "inference": None
+        if inference is None
+        else {
+            "modelId": inference.model_id,
+            "prediction": inference.prediction,
+            "proba": None
+            if inference.proba is None
+            else {k: round(v, DECIMALS) for k, v in inference.proba.items()},
+        },
+        "replay": replay,
     }
 
 

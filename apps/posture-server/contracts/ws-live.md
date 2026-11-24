@@ -34,20 +34,24 @@
     "seat": { "rows": 4, "cols": 4, "sensors": [ { "id": "S01", "channel": 0, "row": 0, "col": 0 } ] },
     "back": { "rows": 3, "cols": 2, "sensors": [ { "id": "B01", "channel": null, "row": 0, "col": 0 } ] }
   },
-  "seated": { "totalMin": 0.6 },
+  "seated": { "totalMin": 0.6, "minChannels": 2, "enterSeconds": 2, "leaveSeconds": 3 },
   "alert": { "thresholdMs": 30000, "method": "dashboard" },
   "user": { "id": 1, "name": "기본 사용자" },
-  "baseline": { "id": 3, "createdAt": "2026-11-08T03:12:45.000Z" }
+  "baseline": { "id": 3, "createdAt": "2026-11-08T03:12:45.000Z" },
+  "model": { "id": "rules", "kind": "rules", "name": "rules", "inputConfig": null, "nFeatures": null, "classes": ["P0", "P1", "P2", "P3", "P4"], "nSamples": null, "trainedSubjects": null, "createdAt": null, "evaluation": null }
 }
 ```
 
-- `source`: `"serial"` 또는 `"mock"`.
+- `source`: `"serial"`, `"mock"` 또는 `"replay"`(측정 CSV 재생, [measured-seconds.md](measured-seconds.md)). `"replay"`이면 재생하는 참가자가 바뀔 때마다 `user.name`이 그 참가자 ID로, `baseline`이 그 참가자의 것으로 바뀐다.
 - `layout.*.sensors[].channel`: `frame.raw`의 인덱스. 연결되지 않은 센서는 `null`.
 - `seated.totalMin`: 착석 판단에 쓰는 `second.total`의 최소값. 서버 설정값을 그대로 알려준다.
+- `seated.minChannels`: 착석으로 보이려면 1초 중앙값이 50을 넘는 채널이 이만큼 있어야 한다(빈 의자에서 센서 하나가 튀는 노이즈를 거른다).
+- `seated.enterSeconds`, `seated.leaveSeconds`: 착석처럼 보이는 1초가 연달아 `enterSeconds`번 와야 `seated`가 true가 되고, 빈 의자처럼 보이는 1초가 연달아 `leaveSeconds`번 와야 false가 된다(앉아 있을 때 값이 잠깐 끊겨도 자리 비움이 되지 않는다).
 - `alert.thresholdMs`: 기준 자세 이탈 알림 기준. 지금 앉은 사용자의 `threshold_sec`(기본 30초, 상세설계서 4.4.3).
 - `alert.method`: 그 사용자의 알림 방식. `"dashboard"` 또는 `"vibration"`. 진동은 펌웨어 명령이 정해지기 전까지 실제로 보내지 않는다.
 - `user`: 지금 의자에 앉은 사용자(프로필). REST `PUT /api/active-user`로 바꾼다.
 - `baseline`: 그 사용자가 사용 중인 Baseline. 없으면 `null`이고, 이때 서버는 자세와 알림을 판단하지 않는다.
+- `model`: 지금 자세를 판단하는 분류기. `id`가 `"rules"`면 임시 규칙(`kind: "rules"`), 그 밖에는 `--models-dir`에서 읽은 학습 모델(`kind: "sklearn"`, [model-artifact.md](model-artifact.md))이다. `evaluation`은 그 모델을 학습에서 뺀 측정 참가자로 시험한 성적(`accuracy`, `macroF1`, `nSamples`, `testSubjects`, `recall`)이고, 기록이 없으면 `null`이다. 목록과 바꾸기는 REST `GET /api/models`, `PUT /api/active-model`이고 필드 뜻도 같다. 바뀌면 `hello`가 다시 온다. 예전 서버에는 이 필드가 없다.
 
 ### `status` — 상태가 바뀔 때와 5초마다
 
@@ -84,6 +88,7 @@
   "type": "second",
   "t": 1762430001000,
   "frames": 20,
+  "missing": [],
   "median": [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500],
   "norm": [0.0, 0.024, 0.049, 0.073, 0.098, 0.122, 0.147, 0.171, 0.195, 0.22, 0.244, 0.269, 0.293, 0.317, 0.342, 0.366],
   "total": 2.93,
@@ -92,22 +97,29 @@
   "balance": { "leftRight": -0.08, "frontBack": 0.21 },
   "back": null,
   "posture": null,
-  "alert": null
+  "alert": null,
+  "inference": null,
+  "replay": null
 }
 ```
 
 - `frames`: 이 1초 동안 집계에 쓴 유효 프레임 수. 0이면 `median`과 `norm`은 모두 `0`, `seated`는 `false`, `cop`은 `null`.
+- `missing`: 이 1초 동안 FSR 접촉 불량으로 값이 없던 채널 번호(`frame.raw` 인덱스). 없으면 `[]`.
+  - 다른 좌판 채널의 절반 이상이 눌려 있는데(raw > 50) 한 채널만 정확히 0이면, 그 0은 측정값이 아니라 접촉 불량으로 보고 중앙값에서 뺀다. 모든 채널이 0인 프레임(빈 의자)은 그대로 쓴다.
+  - 1초 동안 유효한 값이 절반에 못 미치면 그 채널은 `missing`이고, `median`에는 직전 유효값을 최대 10초까지 넣는다. 그 뒤에는 0이다.
 - `median`: 채널별 1초 중앙값(상세설계서 3.2.1). 길이와 순서는 `frame.raw`와 같다.
 - `norm`: `median / 4095` (0~1).
 - `total`: `norm`의 합. 착석 판단에 쓴다.
-- `seated`: `total >= hello.seated.totalMin`.
+- `seated`: 디바운스된 착석 상태(`sensors/presence.py`). 1초가 "착석처럼 보임" = `total >= hello.seated.totalMin` 이고 중앙값 > 50인 채널이 `hello.seated.minChannels`개 이상. 상태는 반대 증거가 `enterSeconds`/`leaveSeconds`초 연속일 때만 바뀐다. 그래서 `seated`가 true인데 그 1초의 `total`이 작을 수 있다(값 끊김을 버티는 중).
 - `cop`: 압력 중심. `norm`을 가중치로 한 격자 좌표의 평균을 `-1~1`로 바꾼 값. `x`는 왼쪽 `-1` → 오른쪽 `+1`, `y`는 앞 `-1` → 뒤 `+1`. 미착석이면 `null`.
 - `balance.leftRight`: 상세설계서 f1 `(S_L − S_R) / (S_L + S_R + ε)`. 왼쪽 2열이 `S_L`, 오른쪽 2열이 `S_R`. 양수면 왼쪽이 무겁다.
 - `balance.frontBack`: 상세설계서 f2 `(S_F − S_B) / (S_F + S_B + ε)`. 앞 2행이 `S_F`, 뒤 2행이 `S_B`. 양수면 앞쪽이 무겁다.
 - `back`: 등받이 6채널의 `{ "median": [6], "norm": [6] }`. 등받이가 연결되기 전까지 `null`.
 - `posture`: 확정된 자세. `{ "id": "P0", "label": "기준 자세", "deviationMs": 0 }`. `id`는 아래 자세 목록, `deviationMs`는 기준 자세(P0)를 벗어난 채 연속으로 유지된 시간(상세설계서 4.4.2, P1~P5 사이에서 바뀌어도 이어서 센다). P0이면 `0`. 다음 경우에는 `null`이다: 미착석, Baseline이 없음, Calibration 중, 최근 유효 판단이 5개 모이기 전(상세설계서 4.3.2).
 - `alert`: 알림 상태. `{ "active": true, "sinceMs": 1762430001000, "postureId": "P1" }`. `active`는 이탈이 `hello.alert.thresholdMs` 이상 이어졌는지, `sinceMs`는 알림이 켜진 시각, `postureId`는 켜질 때의 자세. 같은 이탈이 이어지는 동안 다시 켜지지 않는다. 꺼져 있으면 `{ "active": false, "sinceMs": null, "postureId": null }`. Baseline이 없거나 Calibration 중이면 `null`.
-- 지금 자세 판단은 학습 모델이 아니라 Baseline 대비 f1, f2 변화량 규칙이다(`posture/rules.py`). P5는 등받이가 필요해서 나오지 않는다. 모델이 생기면 같은 필드로 바꾼다.
+- `inference`: 이 1초에 대한 분류기의 판단 그대로(다수결 전). `{ "modelId": "random_forest-B", "prediction": "P3", "proba": { "P0": 0.02, "P3": 0.91 } }`. `proba`는 자세별 확률이고, 그 모델이 학습한 자세만 들어 있다. 규칙(`rules`)은 확률이 없어 `null`이다. `posture`는 이 판단 5개의 다수결이라 `prediction`보다 늦게 바뀐다. 판단하지 않은 초(미착석, Baseline 없음, Calibration 중)에는 `null`이다.
+- `replay`: `source`가 `"replay"`일 때만. `{ "participant": "U01", "posture": "P3" }`. 그 1초에 재생한 참가자와 측정할 때 붙인 자세(정답)다. 참가자 사이에 의자를 비우는 동안 `posture`는 `null`이다. 다른 소스에서는 `null`이다.
+- 어느 분류기가 판단하는지는 `hello.model`에 있다. 기본은 Baseline 대비 f1, f2 변화량 규칙이다(`posture/rules.py`). 규칙은 P5를 내지 않는다(등받이 필요).
 
 ### `calibration` — Calibration이 진행 중일 때 1초마다, 끝날 때 1회
 

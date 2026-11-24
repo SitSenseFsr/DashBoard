@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Logo } from "@/components/brand/Logo";
 import { usePathname } from "next/navigation";
 import { useLiveSeconds } from "@/api/live";
 import { ProfileMenu } from "./ProfileMenu";
@@ -20,7 +21,7 @@ export function AppHeader() {
     source === "ws" && connection !== "open"
       ? ["var(--color-warning)", "서버 연결 중"]
       : serial === "connected"
-        ? ["var(--color-success)", hello?.source === "mock" ? "샘플 센서 연결됨" : "ESP32 연결됨"]
+        ? ["var(--color-success)", hello?.source === "mock" ? "샘플 센서 연결됨" : hello?.source === "replay" ? "측정 파일 재생 중" : "ESP32 연결됨"]
         : serial === "searching"
           ? ["var(--color-warning)", "ESP32 찾는 중"]
           : serial === "disconnected"
@@ -30,8 +31,8 @@ export function AppHeader() {
   return (
     <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-5">
-        <Link href="/" className="font-mono text-[13px] font-semibold tracking-[0.1em] text-heading">
-          SITSENSE
+        <Link href="/" aria-label="SitSense 처음 화면" className="rounded-[8px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-heading">
+          <Logo />
         </Link>
         <nav aria-label="화면" className="flex gap-1 rounded-[12px] border border-card-border bg-surface p-1">
           {NAV.map((item) => {

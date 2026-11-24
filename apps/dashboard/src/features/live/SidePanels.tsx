@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import type { Balance, CenterOfPressure, SensorGrid } from "@/api/live/types";
 import { HeatLegend, SeatHeatmap, toMatrix } from "@/components/charts";
@@ -38,18 +39,53 @@ function Bar({ value }: { value: number }) {
   );
 }
 
-/** 좌우(f1)·앞뒤(f2) 균형 */
+/** 좌우 쏠림을 한 문장으로. 앞뒤는 앉는 습관마다 원래 뒤쪽이 무거워 문장으로 말하지 않고 점으로만 보인다 */
+function sideSentence(f1: number): string {
+  const a = Math.abs(f1);
+  if (a < 0.1) return "좌우 고르게 앉아 있어요";
+  const side = f1 > 0 ? "왼쪽" : "오른쪽";
+  return a < 0.25 ? `조금 ${side}으로 쏠렸어요` : `${side}으로 많이 쏠렸어요`;
+}
+
+/**
+ * 무게가 실린 곳(f1 좌우, f2 앞뒤). 위에서 본 좌판 위의 점 하나와 한 문장으로 보이고,
+ * 숫자와 막대는 "자세히" 안에 둔다(#55).
+ */
 export function BalancePanel({ balance }: { balance: Balance | null }) {
   const f1 = balance?.leftRight ?? 0;
   const f2 = balance?.frontBack ?? 0;
+  const clamp = (v: number) => Math.max(-1, Math.min(1, v / 0.5));
+  // 화면 왼쪽 = 앉은 사람의 왼쪽, 위 = 앞
+  const x = 50 - clamp(f1) * 38;
+  const y = 50 - clamp(f2) * 38;
   return (
-    <Panel title="균형 지표">
-      <Row label="f1 좌우 차이" value={signed(f1)} />
-      <Bar value={-f1} />
-      <Ends left="좌측 쏠림" right="우측 쏠림" />
-      <Row label="f2 전후 차이" value={signed(f2)} />
-      <Bar value={f2} />
-      <Ends left="뒤 쏠림" right="앞 쏠림" />
+    <Panel title="무게가 실린 곳">
+      <div className="flex items-center gap-4">
+        <div className="relative size-[76px] flex-none rounded-[16px] bg-surface-2" aria-hidden>
+          <span className="absolute inset-x-3 top-1/2 h-px bg-card-border" />
+          <span className="absolute inset-y-3 left-1/2 w-px bg-card-border" />
+          <span className="absolute left-1/2 top-1 -translate-x-1/2 text-[9px] text-muted">앞</span>
+          <span
+            className="absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-heading shadow-[0_0_0_5px_rgba(255,255,255,0.12)] motion-safe:transition-[left,top] motion-safe:duration-500"
+            style={{ left: `${x}%`, top: `${y}%` }}
+          />
+        </div>
+        <p className="text-[16px] font-semibold leading-6 text-heading">{sideSentence(f1)}</p>
+      </div>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-1 text-[12px] text-muted hover:text-body [&::-webkit-details-marker]:hidden">
+          자세히
+          <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="mt-3 flex flex-col gap-3.5">
+          <Row label="f1 좌우 차이" value={signed(f1)} />
+          <Bar value={-f1} />
+          <Ends left="좌측 쏠림" right="우측 쏠림" />
+          <Row label="f2 전후 차이" value={signed(f2)} />
+          <Bar value={f2} />
+          <Ends left="뒤 쏠림" right="앞 쏠림" />
+        </div>
+      </details>
     </Panel>
   );
 }

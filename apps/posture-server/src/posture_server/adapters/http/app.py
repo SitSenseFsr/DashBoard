@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -19,11 +20,20 @@ from posture_server.adapters.db.store import Store
 from posture_server.adapters.http.api import ApiError, build_router, error_response
 from posture_server.adapters.http.live import LiveConfig, LiveHub
 from posture_server.adapters.source import FrameSource
+from posture_server.posture.model import Classifier
 from posture_server.sensors.layout import SensorLayout
+from posture_server.sensors.presence import PresenceConfig
 from posture_server.sessions.monitor import SeatMonitor
 from posture_server.sessions.tracker import DEFAULT_AWAY_TIMEOUT_S, SessionTracker
 
 CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+# Extra dashboard origins, comma separated (e.g. a temporary public tunnel of the dashboard).
+EXTRA_ORIGINS_ENV = "POSTURE_SERVER_CORS_ORIGINS"
+
+
+def cors_origins() -> list[str]:
+    extra = [o.strip().rstrip("/") for o in os.environ.get(EXTRA_ORIGINS_ENV, "").split(",")]
+    return CORS_ORIGINS + [o for o in extra if o and o not in CORS_ORIGINS]
 
 
 def create_app(
@@ -33,17 +43,24 @@ def create_app(
     total_min: float = 0.6,
     store: Store | None = None,
     away_timeout_s: float = DEFAULT_AWAY_TIMEOUT_S,
+    classifiers: dict[str, Classifier] | None = None,
+    presence: PresenceConfig | None = None,
 ) -> FastAPI:
     """``store`` is the SQLite database. None keeps everything in memory (nothing is saved
-    after the server stops)."""
+    after the server stops). ``classifiers`` are trained models the user can switch to
+    (posture/model.py); the rules are always there."""
     layout.validate_channels(channel_count)
     if store is None:
         store = Store(":memory:", layout)
-    monitor = SeatMonitor(store, layout.seat, SessionTracker(away_timeout_s))
+    monitor = SeatMonitor(
+        store, layout.seat, SessionTracker(away_timeout_s), layout=layout, classifiers=classifiers
+    )
     hub = LiveHub(
         source,
         layout,
-        LiveConfig(channel_count=channel_count, total_min=total_min),
+        LiveConfig(
+            channel_count=channel_count, total_min=total_min, presence=presence or PresenceConfig()
+        ),
         monitor=monitor,
     )
 
@@ -61,7 +78,7 @@ def create_app(
     app.state.hub = hub
     app.state.monitor = monitor
     app.add_middleware(
-        CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"]
+        CORSMiddleware, allow_origins=cors_origins(), allow_methods=["*"], allow_headers=["*"]
     )
 
     # Every error body is {"code": ..., "message": ...} (contracts/features.md 공통 규칙).

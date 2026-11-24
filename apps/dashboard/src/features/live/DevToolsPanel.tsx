@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { Activity, ChevronDown, ChevronRight } from "lucide-react";
 import { POSTURE_IDS, type PostureId } from "@/api/live/types";
 import { POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
 import { createStoredChoice } from "@/lib/storedChoice";
 import { MockSitterControls } from "./BaselinePanels";
-import { QUALITY_MODES, useSceneQuality } from "./scene/quality";
+import { AVATAR_SOURCES, DESK_MODES, QUALITY_MODES, useAvatarSource, useDesk, useSceneQuality } from "./scene/quality";
 
 export type ControlMode = "live" | "manual" | "pick";
 export interface Sliders {
@@ -44,6 +45,8 @@ export interface DevToolsPanelProps {
 export function DevToolsPanel(p: DevToolsPanelProps) {
   const [openState, setOpenState] = useDevToolsOpen();
   const [quality, setQuality] = useSceneQuality();
+  const [avatarSource, setAvatarSource] = useAvatarSource();
+  const [desk, setDesk] = useDesk();
   const open = openState === "open";
   return (
     <section className="rounded-[18px] border border-dashed border-card-border bg-surface">
@@ -64,9 +67,27 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
 
       {open ? (
         <div id="dev-tools-body" className="flex flex-col gap-5 border-t border-card-border px-5 pb-[18px] pt-4">
+          <Link
+            href="/sensors"
+            className="flex h-10 items-center justify-between rounded-[10px] border border-card-border px-3.5 text-[13px] font-medium text-body hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading"
+          >
+            <span className="flex items-center gap-2">
+              <Activity className="size-4" aria-hidden />
+              센서 원시값 보기 (16채널)
+            </span>
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+
           <div className="flex flex-col gap-3">
             <h3 className="text-[13px] font-semibold text-body">아바타 입력</h3>
             <Segmented label="아바타 입력" options={MODES} value={p.mode} onChange={p.onMode} />
+
+            {p.mode === "live" ? (
+              <>
+                <Segmented label="실시간에서 아바타가 따르는 것" options={AVATAR_SOURCES} value={avatarSource} onChange={setAvatarSource} />
+                <p className="text-[12px] text-muted">자동은 학습 모델이 판단할 때 그 자세대로, 그 밖에는 압력 패턴으로 움직입니다. 판단이 없으면 늘 압력 패턴을 씁니다.</p>
+              </>
+            ) : null}
 
             {p.mode === "manual" ? (
               <>
@@ -112,6 +133,11 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
             <Segmented label="3D 화질" options={QUALITY_MODES} value={quality} onChange={setQuality} />
             <p className="text-[12px] text-muted">가볍게는 해상도와 그림자를 낮춥니다. 자동은 느릴 때 스스로 가볍게 바꿉니다.</p>
           </div>
+
+          <div className="flex flex-col gap-3">
+            <h3 className="text-[13px] font-semibold text-body">책상</h3>
+            <Segmented label="책상" options={DESK_MODES} value={desk} onChange={setDesk} />
+          </div>
         </div>
       ) : null}
     </section>
@@ -122,7 +148,12 @@ function Segmented<T extends string>({ label, options, value, onChange }: {
   label: string; options: ReadonlyArray<{ value: T; label: string }>; value: T; onChange: (v: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-3 gap-1 rounded-[10px] border border-card-border bg-surface p-1">
+    <div
+      role="group"
+      aria-label={label}
+      className="grid gap-1 rounded-[10px] border border-card-border bg-surface p-1"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
       {options.map((o) => (
         <button
           key={o.value}

@@ -2,6 +2,7 @@
 
 import { CAUTION, HIGH, REGION_LABELS, RISK_KEYS, SHOW_FROM, riskLevel, riskRGB, type RiskKey } from "./scene/bodyRisk";
 import type { RiskSnapshot } from "./scene/SeatScene";
+import { postureChange, postureNoun } from "@/lib/postureWords";
 
 export type RiskLevel = ReturnType<typeof riskLevel>;
 
@@ -42,6 +43,13 @@ function levelWithHysteresis(v: number, prev: RiskLevel): RiskLevel {
 }
 let nextLogId = 1;
 
+/** 부담 단계가 바뀐 것을 말로: "부담이 높음으로 올라갔어요", "괜찮아졌어요" */
+function levelChange(to: RiskLevel, up: boolean): string {
+  if (to === "낮음") return "괜찮아졌어요";
+  const withRo = to === "높음" ? "높음으로" : `${to}로`;
+  return up ? `부담이 ${withRo} 올라갔어요` : `부담이 ${withRo} 내려갔어요`;
+}
+
 const fmtDeg = (x: number) => `${Math.abs(x).toFixed(0)}°`;
 
 /** 같은 자세에서 뼈가 사라졌을 때, 그 부위 점수를 내린 값을 사람이 읽을 말로 */
@@ -74,10 +82,10 @@ export function diffRisk(tracker: RiskTracker, snapshot: RiskSnapshot, posture: 
       if (v >= SHOW_FROM + BONE_HYSTERESIS) tracker.bones[k] = posture;
     } else if (v < SHOW_FROM) {
       delete tracker.bones[k];
-      const why = since !== posture ? `자세 변경: ${since} → ${posture}` : sameposeReason(k, snapshot);
-      const score = (Math.floor(v * 100) / 100).toFixed(2);
+      // 사용자에게는 자세 코드와 점수 대신 몸이 어떻게 바뀌었는지를 적는다(#71)
+      const why = since !== posture ? postureChange(since, posture) : sameposeReason(k, snapshot);
       // 같은 순간 단계가 "해소"로 내려간 줄은 이 줄이 대신한다
-      added.push({ id: nextLogId++, t: now, key: k, posture, kind: "hide", reason: `${why} · 점수 ${score} (뼈 표시 기준 ${SHOW_FROM})` });
+      added.push({ id: nextLogId++, t: now, key: k, posture, kind: "hide", reason: why });
       if (level && level.kind === "level" && level.to !== "낮음") added.push(level);
       continue;
     }
@@ -161,7 +169,7 @@ export function BodyRiskPanel({ snapshot, log, onClear }: { snapshot: RiskSnapsh
                       <span className="font-mono text-muted">{clock(e.t)}</span>
                       <span className="min-w-0 truncate text-heading">
                         {REGION_LABELS[e.key]}
-                        <span className="text-muted"> · {e.posture}</span>
+                        <span className="text-muted"> · {postureNoun(e.posture)}</span>
                       </span>
                       <span className="font-medium text-muted">뼈 숨김</span>
                     </div>
@@ -174,11 +182,10 @@ export function BodyRiskPanel({ snapshot, log, onClear }: { snapshot: RiskSnapsh
                   <span className="font-mono text-muted">{clock(e.t)}</span>
                   <span className="min-w-0 truncate text-heading">
                     {REGION_LABELS[e.key]}
-                    <span className="text-muted"> · {e.posture}</span>
+                    <span className="text-muted"> · {postureNoun(e.posture)}</span>
                   </span>
                   <span className={`font-medium ${LEVEL_COLOR[e.to]}`}>
-                    {e.to === "낮음" ? "해소" : `${e.from} → ${e.to}`}
-                    {up ? " ▲" : ""}
+                    {levelChange(e.to, up)}
                   </span>
                 </li>
               );
