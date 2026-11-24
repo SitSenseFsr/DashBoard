@@ -12,6 +12,7 @@ from posture_server.posture.model import Inference, ModelInfo
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
+from posture_server.sensors.presence import PresenceConfig
 
 NOMINAL_FRAME_HZ = 20
 ALERT_THRESHOLD_MS = 30_000
@@ -32,11 +33,21 @@ def dumps(message: dict[str, Any]) -> str:
     return json.dumps(message, ensure_ascii=False, separators=(",", ":"))
 
 
+def seated_body(total_min: float, presence: PresenceConfig) -> dict[str, Any]:
+    return {
+        "totalMin": total_min,
+        "minChannels": presence.min_channels,
+        "enterSeconds": presence.enter_seconds,
+        "leaveSeconds": presence.leave_seconds,
+    }
+
+
 def hello(
     source: str,
     channel_count: int,
     layout: SensorLayout,
     total_min: float,
+    presence: PresenceConfig | None = None,
     user: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
     threshold_ms: int = ALERT_THRESHOLD_MS,
@@ -50,7 +61,7 @@ def hello(
         "channelCount": channel_count,
         "frameHz": NOMINAL_FRAME_HZ,
         "layout": layout.to_dict(),
-        "seated": {"totalMin": total_min},
+        "seated": seated_body(total_min, presence or PresenceConfig()),
         "alert": {"thresholdMs": threshold_ms, "method": alert_method},
         "user": user,
         "baseline": baseline,

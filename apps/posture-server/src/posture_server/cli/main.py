@@ -65,6 +65,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="minimum second.total (sum of 0..1 norms) counted as seated (default: 0.6)",
     )
     serve.add_argument(
+        "--seated-min-channels",
+        type=int,
+        default=2,
+        help="pressed channels (median > 50) a second needs to look seated (default: 2)",
+    )
+    serve.add_argument(
+        "--seated-enter-s",
+        type=int,
+        default=2,
+        help="seconds in a row that must look seated before seated turns true (default: 2)",
+    )
+    serve.add_argument(
+        "--seated-leave-s",
+        type=int,
+        default=3,
+        help="seconds in a row that must look empty before seated turns false (default: 3)",
+    )
+    serve.add_argument(
         "--layout",
         type=Path,
         default=DEFAULT_LAYOUT_PATH,
@@ -159,8 +177,17 @@ def serve(args: argparse.Namespace) -> None:
     in_memory = args.no_db or args.source == "replay"
     store = Store(":memory:" if in_memory else args.db, layout)
     log.info("storing to %s", "memory" if in_memory else args.db)
+    from posture_server.sensors.presence import PresenceConfig
+
     app = create_app(
-        source, layout, CHANNEL_COUNT, args.seated_total_min, store, args.away_timeout, classifiers
+        source,
+        layout,
+        CHANNEL_COUNT,
+        args.seated_total_min,
+        store,
+        args.away_timeout,
+        classifiers,
+        PresenceConfig(args.seated_min_channels, args.seated_enter_s, args.seated_leave_s),
     )
     if args.model is not None:
         app.state.monitor.set_model(args.model)
@@ -209,6 +236,8 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--seated-total-min must be >= 0")
         if args.away_timeout <= 0:
             parser.error("--away-timeout must be > 0")
+        if min(args.seated_min_channels, args.seated_enter_s, args.seated_leave_s) < 1:
+            parser.error("--seated-min-channels, --seated-enter-s, --seated-leave-s must be >= 1")
         if args.serial_port and args.source != "serial":
             parser.error("--serial-port only applies to --source serial")
         if (args.source == "replay") != (args.replay_file is not None):

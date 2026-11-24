@@ -8,7 +8,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from posture_server.adapters.db.store import iso
 from posture_server.adapters.http import messages
@@ -17,6 +17,7 @@ from posture_server.sensors.aggregate import summarize_second
 from posture_server.sensors.dropout import DropoutFiller
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
+from posture_server.sensors.presence import PresenceConfig, PresenceFilter
 from posture_server.sessions.monitor import SeatMonitor
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ class ClientQueue:
 class LiveConfig:
     channel_count: int
     total_min: float
+    presence: PresenceConfig = field(default_factory=PresenceConfig)
 
 
 class LiveHub:
@@ -85,6 +87,8 @@ class LiveHub:
         self._buckets: dict[int, list[tuple[int, ...]]] = {}
         # FSR 접촉 불량(0)을 빈 값으로 다루고 직전 유효값으로 채운다(#85)
         self._dropouts = DropoutFiller(config.channel_count)
+        # 빈 의자의 노이즈와 앉아 있을 때의 값 끊김에 seated가 흔들리지 않게 한다
+        self._presence = PresenceFilter(layout.seat, config.total_min, config.presence)
         self._emitted_up_to = 0  # ms; frames before this boundary arrive too late
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -138,6 +142,7 @@ class LiveHub:
             self.config.channel_count,
             self.layout,
             self.config.total_min,
+            presence=self.config.presence,
             user={"id": user.user_id, "name": user.name} if user else None,
             baseline=None
             if baseline is None or baseline.created_ms is None
@@ -203,6 +208,7 @@ class LiveHub:
             self.config.total_min,
             self._dropouts,
         )
+        summary = self._presence.update(summary)
         # A replay source knows what was sitting on the chair in this second (the true label).
         note = getattr(self.source, "second_note", None)
         replay = note(start_ms) if note is not None else None

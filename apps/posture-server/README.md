@@ -93,6 +93,8 @@ uv run ruff check .                        # 린트
 - 서버는 `http://127.0.0.1:8000`에서 `GET /health`, `WS /ws/live`(`contracts/ws-live.md`), REST `/api`(`contracts/openapi.json`, 실행 중에는 `/docs`)를 연다.
 - 포트를 직접 지정하려면 `--serial-port /dev/cu.usbserial-0001`(Windows는 `COM5`)을 붙인다. 다른 옵션은 `uv run posture-server serve --help`에 있다.
 - 지금 구현된 범위: 프레임 중계, 1초 집계, 자동 세션과 1초 기록 저장, 프로필, Calibration과 Baseline, Baseline 대비 규칙 자세 판단, 5회 다수결, 이탈 지속시간, 대시보드 알림과 알림 이력. `second.back`은 `null`이다.
+- 착석 판단(`second.seated`)은 센서 노이즈를 견디게 디바운스한다(`src/posture_server/sensors/presence.py`). 1초 중앙값 합계가 `--seated-total-min`(기본 0.6) 이상이고 중앙값이 50을 넘는 채널이 `--seated-min-channels`(기본 2)개 이상이면 "앉은 것처럼 보이는 1초"다. 이런 1초가 `--seated-enter-s`(기본 2)번 이어져야 앉음, 아닌 1초가 `--seated-leave-s`(기본 3)번 이어져야 자리 비움이 된다. 빈 의자에서 센서 하나가 튀거나, 앉아 있는데 값이 잠깐 0으로 끊겨도 상태가 바뀌지 않는다.
+- 대시보드를 localhost:3000 밖의 주소(예: 임시 공개 터널)에서 열면 `POSTURE_SERVER_CORS_ORIGINS=https://대시보드주소`(쉼표로 여럿)를 주고 서버를 띄운다.
 - 기본으로 `data/sitsense.db`에 저장한다. `--db <파일>`로 위치를 바꾸고, `--no-db`면 메모리에만 두고 끄면 사라진다. `.db` 파일은 커밋하지 않는다(`.gitignore`).
 - REST API를 바꾸면 `uv run posture-server openapi`로 `contracts/openapi.json`을 다시 만들고, `dashboard`에서 타입을 다시 생성한다.
 
