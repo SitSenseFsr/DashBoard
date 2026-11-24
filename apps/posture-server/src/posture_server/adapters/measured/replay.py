@@ -158,5 +158,6 @@ def seat_participants(
         baseline = dataclasses.replace(baselines[person], user_id=monitor.user_id)
         store.insert_baseline(baseline, time.time_ns() // 1_000_000)
         monitor.baseline_changed(monitor.user_id)
+        monitor.confirm()  # a replayed participant has no one to ask "is this you?"
 
     source.on_person = lambda person: hub.run_soon(lambda: seat(person))
