@@ -141,16 +141,25 @@ def augment_subject(rec: Recording, p: Seat13Augment) -> list[Recording]:
     return out
 
 
+def reference(upright_frames: np.ndarray) -> np.ndarray:
+    """A person's upright reference (13 channels, 0~1) from raw 16-channel frames."""
+    return upright_frames[:REF_FRAMES, list(CHANNELS)].mean(axis=0) / ADC_MAX
+
+
+def window_features(frames: np.ndarray, ref: np.ndarray) -> np.ndarray:
+    """One 0.5 s window of raw 16-channel frames -> [x, d]. The live classifier uses this too."""
+    x = np.median(frames[:, list(CHANNELS)], axis=0) / ADC_MAX
+    return np.concatenate([x, x - ref])
+
+
 def samples(rec: Recording) -> tuple[np.ndarray, list[str]]:
     """0.5 s windows of one person -> features [x, d] and classes."""
-    cols = list(CHANNELS)
-    ref = rec["P0_upright"][:REF_FRAMES, cols].mean(axis=0) / ADC_MAX
+    ref = reference(rec["P0_upright"])
     xs: list[np.ndarray] = []
     ys: list[str] = []
     for label, frames in rec.items():
         for i in range(0, len(frames) - WINDOW + 1, WINDOW):
-            x = np.median(frames[i : i + WINDOW, cols], axis=0) / ADC_MAX
-            xs.append(np.concatenate([x, x - ref]))
+            xs.append(window_features(frames[i : i + WINDOW], ref))
             ys.append(CLASSES[label])
     return np.asarray(xs), ys
 
@@ -199,6 +208,43 @@ def loso(
                 "confusion_matrix": confusion_matrix(y_te, pred, labels=CLASS_ORDER).tolist(),
             })
     return rows
+
+
+def fit_all(
+    recordings: dict[str, Recording],
+    model: str,
+    augment: Seat13Augment | None,
+    input_config: str = "C",
+):
+    """Train one model on every given person (and their synthetic copies)."""
+    cols = feature_columns(input_config)
+    parts = []
+    for rec in recordings.values():
+        for copy in augment_subject(rec, augment) if augment else [rec]:
+            parts.append(samples(copy))
+    x = np.vstack([x for x, _ in parts])[:, cols]
+    y = [c for _, ys in parts for c in ys]
+    return make_model(model).fit(x, y), len(y)
+
+
+def save_model(estimator, path: Path, *, model: str, input_config: str, n_subjects: int,
+               n_train: int, augment: Seat13Augment | None) -> None:
+    """joblib file with the fitted model and what a live classifier needs to build its input."""
+    import joblib
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump({
+        "estimator": estimator,
+        "model": model,
+        "input_config": input_config,
+        "channels": list(CHANNELS),
+        "window_frames": WINDOW,
+        "ref_frames": REF_FRAMES,
+        "classes": list(estimator.classes_),
+        "n_subjects": n_subjects,
+        "n_train": n_train,
+        "augment": None if augment is None else augment.__dict__,
+    }, path)
 
 
 def mean_by_model(rows: Iterable[dict]) -> dict[str, dict[str, float]]:

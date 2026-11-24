@@ -10,10 +10,12 @@ dependencies = [
     "scikit-learn",
     "pyyaml",
     "joblib",
+    "websockets",
 ]
 
 [project.scripts]
 posture-eval = "posture_eval.runner.cli:main"
+seat13-live = "posture_eval.seat13_live:main"
 
 [dependency-groups]
 dev = [

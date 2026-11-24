@@ -15,7 +15,15 @@ from posture_eval.data.dataset import load_dataset
 from posture_eval.models.zoo import MODELS
 from posture_eval.runner.artifact import export_artifact
 from posture_eval.runner.experiment import run_experiment, summary_rows, write_run
-from posture_eval.seat13 import CLASS_ORDER, Seat13Augment, loso, mean_by_model, read_recording
+from posture_eval.seat13 import (
+    CLASS_ORDER,
+    Seat13Augment,
+    fit_all,
+    loso,
+    mean_by_model,
+    read_recording,
+    save_model,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -82,6 +90,10 @@ def build_parser() -> argparse.ArgumentParser:
     seat13.add_argument("--copies", type=int, default=a.copies)
     seat13.add_argument("--seed", type=int, default=a.seed)
     seat13.add_argument("--out", type=Path, help="write the per-fold results as JSON")
+    seat13.add_argument(
+        "--save", type=Path,
+        help="then train the first model on everyone and save it (joblib) for live use",
+    )
     return parser
 
 
@@ -118,6 +130,11 @@ def run_seat13(args: argparse.Namespace) -> None:
         }
         args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"\nsaved: {args.out}")
+    if args.save:
+        estimator, n_train = fit_all(recordings, models[0], augment, args.input_config)
+        save_model(estimator, args.save, model=models[0], input_config=args.input_config,
+                   n_subjects=len(recordings), n_train=n_train, augment=augment)
+        print(f"model trained on all {len(recordings)} subjects ({n_train} samples): {args.save}")
 
 
 def run_augment(args: argparse.Namespace) -> None:
