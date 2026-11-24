@@ -860,6 +860,10 @@ function createScene(
     follow.pos.set(0, 0, 0);
     for (const [id, b] of baked) follow.pos.addScaledVector(b.pos, w[id as PostureId] ?? 0);
     blendHands(w, follow.hands);
+    // 다리를 꼬면 손 자리도 꼰 자세 쪽으로 옮긴다(위 다리 위, 아래 다리 바깥). 팔이 다리 속에 묻혀 떨리지 않게 한다
+    if (Math.abs(legCross) > 1e-3) {
+      lerpHands(follow.hands, CROSS_POSES[legCross > 0 ? "R" : "L"].hands, Math.min(1, Math.abs(legCross)), follow.hands);
+    }
     follow.ready = true;
   };
   const startTween = (id: string) => {
