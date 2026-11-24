@@ -16,6 +16,19 @@ export const POSTURE_WORDS: Record<PostureId, { state: string; noun: string; tip
   P5: { state: "등이 둥글게 굽었어요", noun: "등이 굽은 자세", tip: "가슴을 펴고 허리를 등받이에 붙여 보세요" },
 };
 
+/**
+ * 다리 꼬기 말. 자세(P0~P5)와 따로 붙는다. side: 1 = 오른다리를 위로, −1 = 왼다리를 위로.
+ * 바른 자세에서 다리만 꼬았으면 state를 제목으로 쓰고, 다른 자세와 겹치면 note를 덧붙인다.
+ */
+export function legCrossWords(side: 1 | -1): { state: string; note: string; tip: string } {
+  const leg = side > 0 ? "오른다리" : "왼다리";
+  return {
+    state: `${leg}를 꼬고 앉아 있어요`,
+    note: `${leg}를 꼬았어요`,
+    tip: "꼰 다리를 풀고 두 발을 바닥에 붙여 보세요",
+  };
+}
+
 const BY_LABEL = new Map<string, PostureId>(
   (Object.entries(POSTURE_LABELS) as Array<[PostureId, string]>).map(([id, label]) => [label, id]),
 );

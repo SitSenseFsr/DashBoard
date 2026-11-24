@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLiveFrames } from "@/api/live";
 import type { SensorGrid } from "@/api/live/types";
+import type { PostureId } from "@/api/live/types";
 import { pressureStats, type PostureWeights } from "@/lib/postureBlend";
 import { FRAME_SMOOTH_MS, IDLE_INTERVAL_MS, smoothFrames, STALE_MS } from "./frameView";
 
@@ -34,6 +35,14 @@ const CROSS_START = 0.3;
 const CROSS_FULL = 0.6;
 const CROSS_REAR_K = 0.5;
 const CROSS_TAU_MS = 400;
+/**
+ * 지금 자세 카드에 보일 자세. 아바타가 그 자세 쪽으로 SHOW_ENTER 이상 움직이면 그 자세로 바꾸고,
+ * SHOW_LEAVE 아래로 내려오면 바른 자세로 돌아간다. 경계에서 글자가 깜빡이지 않게 들어갈 때와 나올 때를 다르게 둔다.
+ * 다리 꼬기도 같은 값(아바타 다리를 꼰 정도)으로 정한다.
+ */
+const SHOW_ENTER = 0.5;
+const SHOW_LEAVE = 0.3;
+const DEVIATING: readonly PostureId[] = ["P1", "P2", "P3", "P4", "P5"];
 
 const NEUTRAL: PostureWeights = { P0: 1, P1: 0, P2: 0, P3: 0, P4: 0, P5: 0 };
 
@@ -43,6 +52,28 @@ type Balance = { lr: number; fb: number };
 export interface AvatarMotion {
   weights: PostureWeights;
   cross: number;
+  /** 아바타가 지금 보이는 자세(지금 자세 카드가 쓴다) */
+  posture: PostureId;
+  /** 아바타가 다리를 꼬고 있는가: 1 = 오른다리 위, −1 = 왼다리 위, 0 = 안 꼼 */
+  crossSide: 1 | 0 | -1;
+  /** posture·crossSide가 지금 값이 된 frame 시각(ms). 지속 시간을 잰다 */
+  since: number;
+  /** 이번 frame 시각(ms) */
+  t: number;
+}
+
+/** 자세 비율에서 보일 자세를 고른다. 지금 보이는 자세(prev)는 SHOW_LEAVE까지 유지한다 */
+export function shownPosture(w: PostureWeights, prev: PostureId): PostureId {
+  let best: PostureId = "P0";
+  for (const id of DEVIATING) if (w[id] > (best === "P0" ? 0 : w[best])) best = id;
+  if (prev !== "P0" && w[prev] >= SHOW_LEAVE && !(best !== prev && w[best] >= SHOW_ENTER && w[best] > w[prev])) return prev;
+  return best !== "P0" && w[best] >= SHOW_ENTER ? best : "P0";
+}
+
+/** 다리 꼬기 정도에서 보일 쪽을 고른다 */
+export function shownCross(cross: number, prev: 1 | 0 | -1): 1 | 0 | -1 {
+  if (prev !== 0 && Math.sign(cross) === prev && Math.abs(cross) >= SHOW_LEAVE) return prev;
+  return Math.abs(cross) >= SHOW_ENTER ? (cross > 0 ? 1 : -1) : 0;
 }
 
 /** 채널 순서 값을 격자 행 우선으로 놓는다. 못 읽은 값(NaN)은 그대로 둔다 */
@@ -113,6 +144,7 @@ export class AvatarSignal {
   private ref: Balance | null = null;
   private lean: Balance = { lr: 0, fb: 0 };
   private cross = 0;
+  private shown: { posture: PostureId; crossSide: 1 | 0 | -1; since: number } | null = null;
   private settle: { lr: number; fb: number; n: number; from: number; until: number } | null = null;
   private prevT: number | null = null;
   private prevCrossT: number | null = null;
@@ -123,6 +155,17 @@ export class AvatarSignal {
     this.prevT = null;
     this.prevCrossT = null;
     this.cross = 0;
+    this.shown = null;
+  }
+
+  /** 아바타 움직임에 카드에 보일 자세와 그 지속 시작 시각을 붙인다 */
+  private withShown(weights: PostureWeights, cross: number, t: number): AvatarMotion {
+    const prev = this.shown ?? { posture: "P0" as PostureId, crossSide: 0 as const, since: t };
+    const posture = shownPosture(weights, prev.posture);
+    const crossSide = shownCross(cross, prev.crossSide);
+    const since = posture === prev.posture && crossSide === prev.crossSide ? prev.since : t;
+    this.shown = { posture, crossSide, since };
+    return { weights, cross, posture, crossSide, since, t };
   }
 
   /**
@@ -144,11 +187,11 @@ export class AvatarSignal {
     if (!this.ref) {
       if (!this.settle) this.settle = { lr: 0, fb: 0, n: 0, from: t + SETTLE_SKIP_MS, until: t + SETTLE_SKIP_MS + SETTLE_MS };
       const st = this.settle;
-      if (t < st.from) return { weights: NEUTRAL, cross };
+      if (t < st.from) return this.withShown(NEUTRAL, cross, t);
       st.lr += lr;
       st.fb += fb;
       st.n += 1;
-      if (t < st.until) return { weights: NEUTRAL, cross };
+      if (t < st.until) return this.withShown(NEUTRAL, cross, t);
       this.ref = { lr: st.lr / st.n, fb: st.fb / st.n };
       this.settle = null;
       this.lean = { lr: 0, fb: 0 };
@@ -163,7 +206,7 @@ export class AvatarSignal {
     const b = 1 - Math.exp(-dt / LEAN_TAU_MS);
     this.lean.lr += b * (lr - ref.lr - this.lean.lr);
     this.lean.fb += b * (fb - ref.fb - this.lean.fb);
-    return { weights: leanWeights(this.lean.lr, this.lean.fb), cross };
+    return this.withShown(leanWeights(this.lean.lr, this.lean.fb), cross, t);
   }
 
   /** 못 읽은 채널은 HOLD_MS까지 직전 값, 그보다 오래면 0 */
