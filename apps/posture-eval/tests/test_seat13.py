@@ -14,7 +14,9 @@ from posture_eval.seat13 import (
     loso,
     mirror_recording,
     read_recording,
+    reference,
     samples,
+    window_features,
 )
 
 
@@ -94,12 +96,41 @@ def test_cli_seat13(tmp_path, capsys):
         write_jsonl(p, fake_recording(i))
         paths.append(f"S{i}={p}")
     out = tmp_path / "run.json"
-    main(["seat13", "--rec", paths[0], "--rec", paths[1], "--copies", "1", "--out", str(out)])
+    saved = tmp_path / "model.joblib"
+    main(["seat13", "--rec", paths[0], "--rec", paths[1], "--copies", "1", "--out", str(out),
+          "--save", str(saved)])
     assert "mean" in capsys.readouterr().out
     assert len(json.loads(out.read_text())["folds"]) == 2
+    import joblib
+
+    art = joblib.load(saved)
+    assert art["n_subjects"] == 2 and art["input_config"] == "C"
+    rec = fake_recording(5)
+    x = window_features(rec["P4_right"][:10], reference(rec["P0_upright"]))
+    assert art["estimator"].predict([x])[0] == "P4"
     assert read_recording(tmp_path / "s0.jsonl").keys() == fake_recording(0).keys()
 
 
 def test_cli_seat13_rejects_bad_rec(tmp_path):
     with pytest.raises(SystemExit):
         main(["seat13", "--rec", "no-equals-sign"])
+
+
+def test_live_classifier_takes_a_reference_then_classifies():
+    from posture_eval.seat13 import Seat13Augment, fit_all
+    from posture_eval.seat13_live import SETTLE_SKIP_FRAMES, LiveClassifier
+
+    recs = {"S1": fake_recording(1), "S2": fake_recording(2)}
+    est, _ = fit_all(recs, "random_forest", Seat13Augment(copies=1), "C")
+    clf = LiveClassifier({"estimator": est, "input_config": "C", "window_frames": 10,
+                          "ref_frames": 60})
+    person = fake_recording(7)
+    assert clf.on_frame(person["P0_upright"][0].tolist()) is None  # nobody seated yet
+    assert "기준" in clf.on_seated(True)
+    upright = np.vstack([person["P0_upright"]] * 2)[: SETTLE_SKIP_FRAMES + 60]
+    outs = [clf.on_frame(r.tolist()) for r in upright]
+    assert outs[-1] == "기준을 잡았어요. 이제 자세를 바꿔 보세요."
+    shown = [clf.on_frame(r.tolist()) for r in person["P4_right"][:30]]
+    assert [o[0] for o in shown if isinstance(o, tuple)][-1] == "P4"
+    assert "자리 비움" in clf.on_seated(False)
+    assert clf.ref is None
