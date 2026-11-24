@@ -1,9 +1,11 @@
 """``posture-eval`` command line: ``run`` a protocol, ``export`` a model artifact, ``augment``
-a measured-seconds CSV into body-weight variants."""
+a measured-seconds CSV into body-weight variants, ``seat13`` a leave-one-subject-out test on
+13-sensor ws-live recordings with training-set augmentation."""
 
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import yaml
@@ -13,6 +15,7 @@ from posture_eval.data.dataset import load_dataset
 from posture_eval.models.zoo import MODELS
 from posture_eval.runner.artifact import export_artifact
 from posture_eval.runner.experiment import run_experiment, summary_rows, write_run
+from posture_eval.seat13 import CLASS_ORDER, Seat13Augment, loso, mean_by_model, read_recording
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -61,7 +64,60 @@ def build_parser() -> argparse.ArgumentParser:
     augment.add_argument("--seed", type=int, default=d.seed)
     augment.add_argument("--contact-sigma", type=float, default=d.contact_sigma)
     augment.add_argument("--dropout-rate", type=float, default=d.dropout_rate)
+
+    a = Seat13Augment()
+    seat13 = sub.add_parser(
+        "seat13",
+        help="leave-one-subject-out on 13-sensor ws-live recordings, training-set augmentation",
+    )
+    seat13.add_argument(
+        "--rec", action="append", required=True, metavar="ID=PATH",
+        help="one subject's recording (JSONL with _label); use an anonymous ID",
+    )
+    seat13.add_argument("--models", default="random_forest", help="comma-separated, or 'all'")
+    seat13.add_argument("--input-config", default="C", choices=["A", "B", "C"])
+    seat13.add_argument("--no-augment", action="store_true", help="train on real data only")
+    seat13.add_argument("--no-mirror", action="store_true")
+    seat13.add_argument("--no-load", action="store_true")
+    seat13.add_argument("--copies", type=int, default=a.copies)
+    seat13.add_argument("--seed", type=int, default=a.seed)
+    seat13.add_argument("--out", type=Path, help="write the per-fold results as JSON")
     return parser
+
+
+def run_seat13(args: argparse.Namespace) -> None:
+    recordings = {}
+    for item in args.rec:
+        sid, sep, path = item.partition("=")
+        if not sep or not sid or not path:
+            raise ValueError(f"--rec needs ID=PATH, got {item!r}")
+        if sid in recordings:
+            raise ValueError(f"subject {sid!r} given twice")
+        recordings[sid] = read_recording(Path(path))
+    if len(recordings) < 2:
+        raise ValueError("seat13 needs at least 2 subjects")
+    models = list(MODELS) if args.models == "all" else args.models.split(",")
+    augment = None if args.no_augment else Seat13Augment(
+        copies=args.copies, mirror=not args.no_mirror, load=not args.no_load, seed=args.seed
+    )
+    rows = loso(recordings, models, augment, args.input_config)
+    print(f"{'held_out':<10}{'model':<22}{'n_train':>8}{'accuracy':>10}{'macro_f1':>10}  recall")
+    for r in rows:
+        recall = " ".join(f"{c} {v:.2f}" for c, v in r["recall"].items())
+        print(
+            f"{r['held_out']:<10}{r['model']:<22}{r['n_train']:>8}"
+            f"{r['accuracy']:>10.3f}{r['macro_f1']:>10.3f}  {recall}"
+        )
+    for model, m in mean_by_model(rows).items():
+        print(f"mean      {model:<22}{'':>8}{m['accuracy']:>10.3f}{m['macro_f1']:>10.3f}")
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "classes": CLASS_ORDER, "input_config": args.input_config,
+            "augment": None if augment is None else augment.__dict__, "folds": rows,
+        }
+        args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"\nsaved: {args.out}")
 
 
 def run_augment(args: argparse.Namespace) -> None:
@@ -82,6 +138,9 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.command == "augment":
             run_augment(args)
+            return
+        if args.command == "seat13":
+            run_seat13(args)
             return
         dataset = load_dataset(args.manifest)
         if args.command == "run":
