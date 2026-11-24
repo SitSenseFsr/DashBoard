@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
-import { usesSerialSeatWiring } from "@/api/live/seatWiring";
+import { rotateSeat180, usesSerialSeatWiring } from "@/api/live/seatWiring";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
@@ -87,6 +87,7 @@ function LivePressureMap({
   seated,
   norm,
   cop,
+  fromFront,
 }: {
   frames: boolean;
   grid: SensorGrid;
@@ -94,6 +95,7 @@ function LivePressureMap({
   seated: boolean;
   norm: readonly number[] | null;
   cop: ComponentProps<typeof PressureMapPanel>["cop"];
+  fromFront: boolean;
 }) {
   const frameNorm = useFrameNorm(frames, lastSecondT);
   const frameCop = useMemo(
@@ -101,17 +103,20 @@ function LivePressureMap({
     [frameNorm, seated, grid],
   );
   return frameNorm ? (
-    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} />
+    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} fromFront={fromFront} />
   ) : (
-    <PressureMapPanel grid={grid} norm={norm} cop={cop} />
+    <PressureMapPanel grid={grid} norm={norm} cop={cop} fromFront={fromFront} />
   );
 }
 
 /** `/` 실시간 화면(요구사항 명세서 기능 10). 왼쪽 3D 착석 뷰, 오른쪽 지표, 아래 자세 기록 */
 export function LivePage() {
   const { hello, lastSecond, session } = useLiveSeconds();
-  const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
   const rewired = usesSerialSeatWiring(hello);
+  // 실제 방석의 배선 배치는 의자 정면에서 본 모습이다. 아바타·무게중심·균형·3D 좌판은 앉은 사람 기준
+  // (row 0 = 앞, col 0 = 왼쪽)이어야 하므로 180도 돌린 격자를 쓰고, 압력 분포는 다시 정면 모습으로 그린다
+  const shownGrid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  const grid = useMemo(() => (rewired ? rotateSeat180(shownGrid) : shownGrid), [rewired, shownGrid]);
   const { api } = useApi();
   const userId = hello?.user?.id;
   const baselineId = hello?.baseline?.id;
@@ -382,6 +387,7 @@ export function LivePage() {
             seated={view.seated}
             norm={view.norm}
             cop={view.cop}
+            fromFront={rewired}
           />
           <DevToolsPanel
             mode={mode}

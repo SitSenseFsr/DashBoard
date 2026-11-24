@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveFrames, useLiveSeconds } from "@/api/live";
+import { usesSerialSeatWiring } from "@/api/live/seatWiring";
 import type { FrameMessage, SensorPosition } from "@/api/live/types";
 import { Sparkline } from "@/components/charts";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
@@ -80,6 +81,8 @@ export function SensorsPage() {
   const { source, connection, hello, status, lastSecond, url } = useLiveSeconds();
   const { frames, lastFrame } = useLiveFrames(100);
   const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  // 실제 방석 배치는 의자 정면에서 본 모습이라 위가 뒤, 왼쪽이 앉은 사람의 오른쪽이다(seatWiring.ts)
+  const fromFront = usesSerialSeatWiring(hello);
 
   // 최솟값·최댓값은 초기화한 뒤로 받은 모든 프레임에서 잰다. 프레임 묶음이 바뀔 때 새 프레임(seq)만 더한다
   const [ext, setExt] = useState<Extremes>(EMPTY_EXTREMES);
@@ -158,9 +161,9 @@ export function SensorsPage() {
       </section>
 
       <div className="flex flex-col gap-2">
-        <div className="text-center text-[12px] text-muted">앞 (무릎 쪽)</div>
+        <div className="text-center text-[12px] text-muted">{fromFront ? "뒤 (엉덩이 쪽)" : "앞 (무릎 쪽)"}</div>
         <div className="flex items-stretch gap-2">
-          <Side>왼쪽</Side>
+          <Side>{fromFront ? "오른쪽" : "왼쪽"}</Side>
           <div className="grid min-w-0 flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}>
             {rows.flat().map((s, i) =>
               s && s.channel !== null ? (
@@ -180,9 +183,9 @@ export function SensorsPage() {
               ),
             )}
           </div>
-          <Side>오른쪽</Side>
+          <Side>{fromFront ? "왼쪽" : "오른쪽"}</Side>
         </div>
-        <div className="text-center text-[12px] text-muted">뒤 (엉덩이 쪽)</div>
+        <div className="text-center text-[12px] text-muted">{fromFront ? "앞 (무릎 쪽)" : "뒤 (엉덩이 쪽)"}</div>
       </div>
     </div>
   );
