@@ -7,6 +7,7 @@ import type { SeatedRule } from "@/api/live/types";
 import { heatColor, heatTextColor } from "@/lib/heatColor";
 import { setSetting } from "@/lib/settings";
 import { sensorOrigin } from "@/features/sensors/origin";
+import { usesSerialSeatWiring } from "@/api/live/seatWiring";
 
 const ADC_MAX = 4095;
 /** 눌렸다고 보는 값(ws-live.md second.missing 판정과 같은 기준) */
@@ -14,7 +15,7 @@ const PRESSED = 50;
 
 /**
  * 실시간 화면의 "센서 값" 카드: ESP32가 보낸 좌판 FSR 16개의 ADC 원시값(0~4095)을
- * 좌판 배치(4×4, 위가 앞)대로 숫자로 보인다. 칸 색은 값의 세기, 빨간 테두리는 4095 포화,
+ * 좌판 배치(4×4, 실제 방석이면 의자 정면에서 본 모습)대로 숫자로 보인다. 칸 색은 값의 세기, 빨간 테두리는 4095 포화,
  * 주황 테두리는 서버가 이번 1초를 접촉 불량으로 본 채널이다. 자세한 점검은 /sensors에서 한다.
  */
 export function SensorValuesPanel() {
@@ -22,6 +23,8 @@ export function SensorValuesPanel() {
   // 숫자를 읽을 수 있게 5Hz로만 다시 그린다
   const { lastFrame } = useLiveFrames(200);
   const grid = (seconds.hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  // 실제 방석 배치는 의자 정면에서 본 모습이라 위가 뒤다(seatWiring.ts)
+  const fromFront = usesSerialSeatWiring(seconds.hello);
   const origin = sensorOrigin(seconds);
   const raw = lastFrame?.raw ?? null;
   const missing = new Set(seconds.lastSecond?.missing ?? []);
@@ -50,7 +53,7 @@ export function SensorValuesPanel() {
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-center text-[11px] text-muted">앞</span>
+        <span className="text-center text-[11px] text-muted">{fromFront ? "뒤" : "앞"}</span>
         <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}>
           {cells.map((s, i) => {
             if (!s || s.channel === null) {
@@ -78,7 +81,7 @@ export function SensorValuesPanel() {
             );
           })}
         </div>
-        <span className="text-center text-[11px] text-muted">뒤</span>
+        <span className="text-center text-[11px] text-muted">{fromFront ? "앞" : "뒤"}</span>
       </div>
 
       {origin.real && seconds.lastSecond ? (

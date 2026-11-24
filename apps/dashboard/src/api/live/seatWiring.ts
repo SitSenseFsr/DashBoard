@@ -1,15 +1,17 @@
-import type { HelloMessage } from "./types";
+import type { HelloMessage, SensorGrid } from "./types";
 
 /**
- * 실제 ESP32 방석의 좌판 배선 순서. 서버의 seeds/sensor_layout.json은 C0~C15를 줄마다 차례로
- * 놓지만(C0 C1 C2 C3 / C4 …), 실제 방석에서는 아래처럼 깔려 있다. row 0 = 앞, col 0 = 앉은 사람의 왼쪽.
+ * 실제 ESP32 방석의 좌판 배선 순서를 의자 **정면에서 본** 모습으로 적은 것(센서 값 카드·압력 분포에 보이는 배치).
+ * 위가 뒤(엉덩이 쪽), 왼쪽이 앉은 사람의 오른쪽이다.
  *
+ *          뒤
  *   C9  C8  | C1  C0
  *   C11 C10 | C3  C2
  *   C13 C12 | C5  C4
  *   C15 C14 | C7  C6
+ *          앞
  *
- * 화면에서만 이 배치로 그린다. 서버의 1초 집계(cop, balance, 자세 판단)는 서버 배치를 그대로 쓴다.
+ * 아바타·무게중심·균형은 앉은 사람 기준(row 0 = 앞, col 0 = 앉은 사람의 왼쪽)이 필요해 rotateSeat180으로 돌려 쓴다.
  */
 export const SERIAL_SEAT_CHANNELS: readonly (readonly number[])[] = [
   [9, 8, 1, 0],
@@ -39,4 +41,11 @@ export function withSerialSeatWiring(hello: HelloMessage): HelloMessage {
     return { ...s, channel, id: idOf.get(channel) ?? s.id };
   });
   return { ...hello, layout: { ...hello.layout, seat: { ...seat, sensors } } };
+}
+
+/**
+ * 정면에서 본 격자 ↔ 앉은 사람 기준 격자(row 0 = 앞, col 0 = 앉은 사람의 왼쪽). 180도 돌리기라 두 번 하면 제자리다.
+ */
+export function rotateSeat180(grid: SensorGrid): SensorGrid {
+  return { ...grid, sensors: grid.sensors.map((s) => ({ ...s, row: grid.rows - 1 - s.row, col: grid.cols - 1 - s.col })) };
 }
