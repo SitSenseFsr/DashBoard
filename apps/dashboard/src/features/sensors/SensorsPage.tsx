@@ -125,9 +125,6 @@ export function SensorsPage() {
             실시간으로 돌아가기
           </Link>
           <h1 className="text-[22px] font-bold text-heading">센서 원시값</h1>
-          <p className="text-[13px] text-body">
-            좌판 FSR 16개의 ADC 값(0~4095)을 20Hz로 그대로 봅니다. 보정된 무게가 아닙니다. 배치는 위에서 내려다본 좌판입니다.
-          </p>
         </div>
         <button
           type="button"
@@ -187,17 +184,6 @@ export function SensorsPage() {
         </div>
         <div className="text-center text-[12px] text-muted">뒤 (엉덩이 쪽)</div>
       </div>
-
-      <section className="flex flex-col gap-2 rounded-[14px] border border-card-border bg-surface px-4 py-3 text-[12px] leading-5 text-body">
-        <h2 className="text-[13px] font-semibold text-heading">점검하는 법</h2>
-        <p>아무도 안 앉았을 때 모든 칸이 0 근처면 정상입니다. 센서를 하나씩 눌렀다 떼어서 그 칸만 오르고 다시 내려오는지 봅니다.</p>
-        <ul className="list-disc pl-5">
-          <li><b className="text-heading">포화</b>: 4095에 닿은 프레임 수(최근 5초). 계속 닿으면 분압 회로에 직렬 저항(4.7kΩ)을 넣는 것을 고려합니다.</li>
-          <li><b className="text-heading">0 끊김</b>: 다른 센서 절반 이상이 눌렸는데 이 센서만 0이 된 프레임 수. 점퍼선·접촉 불량을 의심합니다.</li>
-          <li><b className="text-heading">튐</b>: 한 프레임 사이에 {JUMP} 넘게 바뀐 횟수. <b className="text-heading">흔들림</b>은 최근 5초 표준편차입니다.</li>
-          <li><b className="text-heading">접촉 불량</b>: 서버가 이번 1초를 접촉 불량으로 보고 값에서 뺀 채널입니다.</li>
-        </ul>
-      </section>
     </div>
   );
 }

@@ -91,9 +91,6 @@ export function SensorValuesPanel() {
         />
       ) : null}
 
-      <p className="text-[11px] leading-4 text-muted">
-        ADC 원시값(0~4095), 보정된 무게가 아닙니다. 빨간 테두리는 4095 포화, 주황 테두리는 접촉 불량으로 본 채널입니다.
-      </p>
       {seconds.source === "mock" ? (
         <button
           type="button"
@@ -134,11 +131,6 @@ function SeatedCheck({ seated, load, channels, rule }: {
       <div className="h-1.5 overflow-hidden rounded-full bg-track" aria-hidden>
         <div className="h-full rounded-full" style={{ width: `${ratio * 100}%`, background: seated ? "var(--color-success)" : "var(--color-warning)" }} />
       </div>
-      <p className="text-[11px] leading-4 text-muted">
-        {rule?.minChannels
-          ? `1초 프레임의 ${Math.round((rule.pressedShare ?? 0.25) * 100)}% 넘게 눌린 센서가 ${rule.minChannels}개 이상이고 그 부하 합이 기준을 넘는 1초가 ${rule.enterSeconds}초 이어지면 앉음, 아닌 1초가 ${rule.leaveSeconds}초 이어지면 자리 비움입니다. 한 프레임만 튀는 노이즈는 무시하고, 접촉이 깜빡여도 눌린 것으로 셉니다.`
-          : "1초 동안의 채널별 중앙값(0~1)을 더한 값입니다. 센서를 0.5초 넘게 누르거나 실제로 앉아야 기준을 넘습니다."}
-      </p>
     </div>
   );
 }
