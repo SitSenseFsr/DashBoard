@@ -104,7 +104,6 @@ export function TimelineCard({
         <>
         <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2 border-t border-card-border pt-4">
           <h3 className="text-[14px] font-semibold text-body">자세 흐름</h3>
-          <p className="text-[12px] text-muted">주황 세로선은 자세 알림이 나간 때입니다. 띠를 누르면 그때부터 다시 봅니다.</p>
         </div>
 
         <ReplayBar entries={entries} replay={replay} controls={controls} now={now} />
