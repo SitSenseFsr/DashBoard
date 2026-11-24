@@ -7,16 +7,22 @@ import time
 
 import pytest
 
-from posture_server.adapters.measured.reader import calibration_seconds, read_measured
+from posture_server.adapters.http.live import LiveConfig, LiveHub
+from posture_server.adapters.measured.reader import calibration_trials, read_measured
 from posture_server.adapters.measured.replay import (
     FRAMES_PER_SECOND,
     GAP_SECONDS,
+    JITTER,
     ReplaySource,
     frames_of,
     playlist,
 )
 from posture_server.cli.main import main
 from posture_server.collect.raw_import import baseline_of, import_trials
+from posture_server.features.vector import feature_row
+from posture_server.sensors.aggregate import summarize_second
+from posture_server.sensors.dropout import DropoutFiller
+from posture_server.sensors.frame import ADC_MAX
 from posture_server.sensors.layout import load_layout
 
 HEADER = ["participant_id", "session_id", "trial_id", "posture", "second", "sample_count"]
@@ -41,6 +47,41 @@ def write_csv(path, people=("U01",), seconds=4, postures=("upright", "lean_left"
     return path
 
 
+def reading(**over):
+    values = [2000] * 16
+    for k, v in over.items():
+        values[int(k[1:])] = v
+    return values
+
+
+def write_dropout_csv(path):
+    """A reference trial, then a lean-forward trial in which C1 loses contact for two seconds
+    after a good one (a dropout the live server holds) and C9 reads 0 from the start."""
+    trials = {
+        "upright": [reading()] * 3,
+        "lean_forward": [
+            reading(c1=1200, c9=0),
+            reading(c1=0, c9=0),
+            reading(c1=0, c9=0),
+            reading(c1=900, c9=0),
+        ],
+    }
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(HEADER + [f"C{k}" for k in range(16)])
+        for posture, rows in trials.items():
+            for s, values in enumerate(rows, start=1):
+                w.writerow(["U01", "S01", f"U01-{posture}", posture, s, 20, *values])
+    return path
+
+
+def imported_rows(tmp_path, trials, layout, session="U01-P1-1"):
+    out = tmp_path / "ds"
+    import_trials(trials, layout, out)
+    with (out / "raw" / f"{session}.csv").open(encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
 def test_reader_groups_seconds_into_labelled_trials(tmp_path):
     trials = read_measured(write_csv(tmp_path / "m.csv", people=("U01", "U02")))
     assert [(t.participant, t.label) for t in trials] == [
@@ -53,7 +94,7 @@ def test_reader_groups_seconds_into_labelled_trials(tmp_path):
     ]
     assert len(trials[0].seconds) == 4 and len(trials[0].seconds[0]) == 16
     assert trials[0].seconds[0][5] == 4095 and trials[0].seconds[0][10] == 0
-    assert len(calibration_seconds(trials[:3])) == 4
+    assert [(t.label, len(t.seconds)) for t in calibration_trials(trials[:3])] == [("P0", 4)]
 
 
 @pytest.mark.parametrize(
@@ -88,6 +129,56 @@ def test_import_raw_writes_training_data(tmp_path):
     assert float(rows[0]["df1"]) > 0.3  # leaning left: left columns heavier than at Baseline
     p0 = list(csv.DictReader((out / "raw" / "U01-P0-1.csv").open(encoding="utf-8")))
     assert abs(float(p0[0]["df1"])) < 0.01  # the Baseline seconds themselves
+
+
+def test_import_raw_holds_contact_dropouts_like_the_live_summary(tmp_path):
+    """Training features equal what the live 1-second summary (``serve`` and ``collect`` call
+    ``summarize_second`` with a DropoutFiller) makes of the same seconds after an empty chair."""
+    layout = load_layout()
+    trials = read_measured(write_dropout_csv(tmp_path / "m.csv"))
+    rows = imported_rows(tmp_path, trials, layout)
+    sensor = {s.channel: s.id for s in layout.seat.sensors}
+    assert [float(r[f"x_{sensor[1]}"]) * ADC_MAX for r in rows] == pytest.approx(
+        [1200, 1200, 1200, 900]
+    )
+    assert [float(r[f"x_{sensor[9]}"]) for r in rows] == [0.0] * 4  # nothing to hold
+
+    baseline = baseline_of(trials, layout, 0.6)
+    live = DropoutFiller(16)
+    summarize_second([[0] * 16] * FRAMES_PER_SECOND, layout.seat, 16, 0.6, live)  # empty chair
+    for row, values in zip(rows, trials[1].seconds, strict=True):
+        summary = summarize_second([values] * FRAMES_PER_SECOND, layout.seat, 16, 0.6, live)
+        expected = feature_row(summary, baseline, layout)
+        got = {c: None if v == "" else float(v) for c, v in row.items() if c != "t_ms"}
+        assert got == expected
+
+
+def test_replayed_trial_reaches_the_live_hub_as_import_raw_wrote_it(tmp_path):
+    """The frames ``serve --source replay`` plays for a trial after an empty chair give the same
+    medians (within the replay jitter) and the same held channels as the imported rows."""
+    layout = load_layout()
+    trials = read_measured(write_dropout_csv(tmp_path / "m.csv"))
+    rows = imported_rows(tmp_path, trials, layout)
+    sensor = {s.channel: s.id for s in layout.seat.sensors}
+    segment = next(s for s in playlist(trials, hold=1) if s.label == "P1")
+
+    hub = LiveHub(ReplaySource([segment]), layout, LiveConfig(16, 0.6))
+    rng = random.Random(0)
+    prev = tuple([0] * 16)
+    seconds = []
+    for n, values in enumerate((prev, *segment.seconds)):  # an empty chair, then the trial
+        for i, frame in enumerate(frames_of(prev, values, rng)):
+            hub._on_raw(frame, n * 1000 + i * 1000 // FRAMES_PER_SECOND)
+        seconds.append(hub.close_second((n + 1) * 1000)[0])
+        prev = values
+
+    assert seconds[0]["missing"] == []
+    assert [s["missing"] for s in seconds[1:]] == [[9], [1, 9], [1, 9], [9]]
+    for row, second in zip(rows, seconds[1:], strict=True):
+        for k in range(16):
+            assert second["median"][k] == pytest.approx(
+                float(row[f"x_{sensor[k]}"]) * ADC_MAX, abs=JITTER + 0.5
+            )
 
 
 def test_import_raw_needs_a_reference_posture(tmp_path):

@@ -82,8 +82,8 @@ def by_participant(trials: list[Trial]) -> dict[str, list[Trial]]:
     return out
 
 
-def calibration_seconds(trials: list[Trial]) -> list[tuple[int, ...]]:
-    """Seconds that stand in for Calibration: the reference posture (P0) of the participant's
+def calibration_trials(trials: list[Trial]) -> list[Trial]:
+    """Trials that stand in for Calibration: the reference posture (P0) of the participant's
     first session. The measured files have no separate Calibration."""
     first = min(t.session for t in trials)
-    return [s for t in trials if t.session == first and t.label == "P0" for s in t.seconds]
+    return [t for t in trials if t.session == first and t.label == "P0"]
