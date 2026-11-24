@@ -353,7 +353,6 @@ export function LivePage() {
               seated={view.seated}
               status={status}
               riskTime={mode === "live" && !replayEntry ? "real" : "demo"}
-              riskPosture={mode === "live" && view.seated ? view.serverPosture : null}
               onRisk={onRisk}
             />
           </div>
