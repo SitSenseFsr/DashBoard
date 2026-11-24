@@ -14,6 +14,7 @@ from posture_server.adapters.db.store import iso
 from posture_server.adapters.http import messages
 from posture_server.adapters.source import FrameSource
 from posture_server.sensors.aggregate import summarize_second
+from posture_server.sensors.dropout import DropoutFiller
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
 from posture_server.sessions.monitor import SeatMonitor
@@ -82,6 +83,8 @@ class LiveHub:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._seq = 0
         self._buckets: dict[int, list[tuple[int, ...]]] = {}
+        # FSR 접촉 불량(0)을 빈 값으로 다루고 직전 유효값으로 채운다(#85)
+        self._dropouts = DropoutFiller(config.channel_count)
         self._emitted_up_to = 0  # ms; frames before this boundary arrive too late
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -194,7 +197,11 @@ class LiveHub:
             del self._buckets[stale]
         self._emitted_up_to = end_ms
         summary = summarize_second(
-            raws, self.layout.seat, self.config.channel_count, self.config.total_min
+            raws,
+            self.layout.seat,
+            self.config.channel_count,
+            self.config.total_min,
+            self._dropouts,
         )
         # A replay source knows what was sitting on the chair in this second (the true label).
         note = getattr(self.source, "second_note", None)

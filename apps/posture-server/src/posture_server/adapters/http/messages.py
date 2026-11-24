@@ -110,6 +110,7 @@ def second(
         "type": "second",
         "t": t_ms,
         "frames": s.frames,
+        "missing": list(s.missing),
         "median": s.median,
         "norm": [round(v, DECIMALS) for v in s.norm],
         "total": round(s.total, DECIMALS),

@@ -10,6 +10,7 @@ import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from posture_server.sensors.dropout import DropoutFiller, valid_medians
 from posture_server.sensors.frame import ADC_MAX
 from posture_server.sensors.layout import Grid
 
@@ -25,6 +26,8 @@ class SecondSummary:
     seated: bool
     cop: tuple[float, float] | None
     balance: tuple[float, float]
+    # 접촉 불량으로 이 1초에 유효한 값이 없던 채널(sensors/dropout.py). 값은 직전 유효값으로 채웠다
+    missing: tuple[int, ...] = ()
 
 
 def median_per_channel(raws: Sequence[Sequence[int]], channel_count: int) -> list[int]:
@@ -77,9 +80,20 @@ def balance(norm: Sequence[float], seat: Grid) -> tuple[float, float]:
 
 
 def summarize_second(
-    raws: Sequence[Sequence[int]], seat: Grid, channel_count: int, total_min: float
+    raws: Sequence[Sequence[int]],
+    seat: Grid,
+    channel_count: int,
+    total_min: float,
+    dropouts: DropoutFiller | None = None,
 ) -> SecondSummary:
-    median = median_per_channel(raws, channel_count)
+    """``dropouts`` set: zeros from lost FSR contact are left out of the median and missing
+    channels keep their last valid value (sensors/dropout.py). None: plain median."""
+    missing: tuple[int, ...] = ()
+    if dropouts is not None and raws:
+        wired = [s.channel for s in seat.connected()]
+        median, missing = dropouts.fill(valid_medians(raws, channel_count, wired))
+    else:
+        median = median_per_channel(raws, channel_count)
     norm = normalize(median)
     tot = total(norm)
     seated = bool(raws) and is_seated(tot, total_min)
@@ -91,4 +105,5 @@ def summarize_second(
         seated=seated,
         cop=center_of_pressure(norm, seat, seated),
         balance=balance(norm, seat),
+        missing=missing,
     )
