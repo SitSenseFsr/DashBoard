@@ -1,6 +1,10 @@
 """Background thread that owns the serial port: autodetect → open → read → reconnect.
 
 Port handling mirrors ``seat-firmware/bench/fsr-connection-test/monitor/monitor.py``.
+
+The ESP32 can stop sending while the USB port stays open (seen on the cushion rig: no frame
+for minutes, port still there). Reopening the port brings the frames back, so after
+``REOPEN_AFTER_S`` without a frame the reader closes the port and opens it again.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ BAUDRATE = 115200
 READ_TIMEOUT_S = 0.1
 MAX_BUFFER = 8192
 RETRY_S = 1.0
+REOPEN_AFTER_S = 5.0  # port open but silent this long: close and open it again
 
 
 def find_esp32_port() -> str | None:
@@ -113,9 +118,17 @@ class SerialReader:
                             self._on_raw(values)
                     if len(buffer) > MAX_BUFFER:
                         buffer.clear()
-                    if not stale and time.monotonic() - last_received > STALE_AFTER_S:
+                    silent = time.monotonic() - last_received
+                    if not stale and silent > STALE_AFTER_S:
                         log.warning("serial: port open but no frame for %.0f s", STALE_AFTER_S)
                         stale = True
+                    if silent > REOPEN_AFTER_S:
+                        log.warning(
+                            "serial: no frame for %.0f s; reopening %s", silent, connection.port
+                        )
+                        connection.close()
+                        connection = None
+                        continue
                 except (serial.SerialException, OSError) as exc:
                     log.warning("serial: lost %s: %s", connection.port, exc)
                     try:
