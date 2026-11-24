@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { rotateSeat180 } from "@/api/live/seatWiring";
 import type { CenterOfPressure, SensorGrid } from "@/api/live/types";
-import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
+import { barnesGrid, type Cell, cellsKey, gridCells, makeBarnesKernel } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor, heatTextColor } from "@/lib/heatColor";
 import { cn } from "../ui/cn";
 
@@ -21,12 +21,14 @@ export function toMatrix(grid: SensorGrid, values: readonly number[] | null | un
 
 const CANVAS_PX = 512;
 
-/** Barnes 보간 24×24 칸을 하나씩 칠한다 */
-function InterpolatedCanvas({ matrix, label }: { matrix: number[][]; label: string }) {
+/** Barnes 보간 24×24 칸을 하나씩 칠한다. 센서가 있는 칸(cells)의 값만 보간에 쓴다 */
+function InterpolatedCanvas({ matrix, cells, label }: { matrix: number[][]; cells: readonly Cell[]; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
-  const kernel = useMemo(() => (rows && cols ? makeBarnesKernel(rows, cols) : null), [rows, cols]);
+  const key = cellsKey(cells);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 칸 목록은 key로 비교한다
+  const kernel = useMemo(() => (rows && cols && cells.length ? makeBarnesKernel(rows, cols, cells) : null), [rows, cols, key]);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -95,6 +97,7 @@ export function SeatHeatmap({ grid: seatGrid, norm, median, mode, cop: seatCop, 
   const cop = fromFront && seatCop ? { x: -seatCop.x, y: -seatCop.y } : seatCop;
   const labels = fromFront ? { top: "뒤", left: "우", right: "좌", bottom: "앞" } : { top: "앞", left: "좌", right: "우", bottom: "뒤" };
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
+  const cells = useMemo(() => gridCells(grid), [grid]);
   const cellFracX = 1 / grid.cols;
   const cellFracY = 1 / grid.rows;
   const copLeft = cop ? (cellFracX / 2 + ((clamp1(cop.x) + 1) / 2) * (1 - cellFracX)) * 100 : null;
@@ -140,7 +143,7 @@ export function SeatHeatmap({ grid: seatGrid, norm, median, mode, cop: seatCop, 
             })}
           </div>
         ) : (
-          <InterpolatedCanvas matrix={matrix} label="좌판 압력, 위에서 본 모습" />
+          <InterpolatedCanvas matrix={matrix} cells={cells} label="좌판 압력, 위에서 본 모습" />
         )}
         {copLeft !== null && copTop !== null ? (
           <span

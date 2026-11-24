@@ -71,3 +71,34 @@ def test_cushion_layout_matches_the_real_wiring():
     assert sorted(seat.left_channels()) == list(range(8))
     assert sorted(seat.front_channels()) == [4, 5, 6, 7, 12, 13, 14, 15]
     assert {s.channel: s.id for s in seat.sensors} == {k: f"S{k + 1:02d}" for k in range(16)}
+
+
+def test_seat13_layout_matches_the_drawing():
+    """seeds/sensor_layout_seat13.json: 13 seat sensors on a 5x5 grid (2026-11-24).
+    Seen from the front of the chair (top = back):
+         C3  C1  C0
+    C8               C5
+    C9      C10      C2
+    C11              C4
+    C12     C6       C7
+    The middle column and the middle row belong to neither half."""
+    from pathlib import Path
+
+    seeds = Path(__file__).resolve().parents[1] / "seeds"
+    layout = load_layout(seeds / "sensor_layout_seat13.json")
+    layout.validate_channels(16)
+    seat = layout.seat
+    assert (seat.rows, seat.cols) == (5, 5)
+    assert sorted(s.channel for s in seat.sensors) == list(range(13))
+    front_view = {(seat.rows - 1 - s.row, seat.cols - 1 - s.col): s.channel for s in seat.sensors}
+    assert front_view == {
+        (0, 1): 3, (0, 2): 1, (0, 3): 0,
+        (1, 0): 8, (1, 4): 5,
+        (2, 0): 9, (2, 2): 10, (2, 4): 2,
+        (3, 0): 11, (3, 4): 4,
+        (4, 0): 12, (4, 2): 6, (4, 4): 7,
+    }
+    assert sorted(seat.left_channels()) == [0, 2, 4, 5, 7]
+    assert sorted(seat.right_channels()) == [3, 8, 9, 11, 12]
+    assert sorted(seat.front_channels()) == [4, 6, 7, 11, 12]
+    assert sorted(seat.back_channels()) == [0, 1, 3, 5, 8]

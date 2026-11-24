@@ -7,7 +7,7 @@ import type { Balance, CenterOfPressure, SensorGrid } from "@/api/live/types";
 import { HeatLegend, SeatHeatmap, toMatrix } from "@/components/charts";
 import { HeightField3D, type SamplePoint } from "@/components/charts/HeightField3D";
 import { PillToggle } from "@/components/ui/PillToggle";
-import { barnesGrid, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
+import { barnesGrid, cellsKey, gridCells, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
 import { fitIschial } from "@/lib/ischialFit";
 import { createStoredChoice } from "@/lib/storedChoice";
 
@@ -116,7 +116,7 @@ const useSurfaceModel = createStoredChoice<SurfaceModel>("sitsense.pressureSurfa
 
 /**
  * 압력 분포 카드. 평면은 위에서 본 지도(Barnes 24×24)와 압력 중심,
- * 3D 그래프는 같은 값을 z축 높이로 세운 곡면과 센서 16개 점을 보인다.
+ * 3D 그래프는 같은 값을 z축 높이로 세운 곡면과 센서 위치의 점을 보인다.
  */
 export function PressureMapPanel({
   grid,
@@ -152,20 +152,29 @@ export function PressureMapPanel({
 function PressureSurface({ grid, norm }: { grid: SensorGrid; norm: readonly number[] | null }) {
   const [model, setModel] = useSurfaceModel();
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
-  const kernel = useMemo(() => makeBarnesKernel(grid.rows, grid.cols), [grid.rows, grid.cols]);
+  const cells = useMemo(() => gridCells(grid), [grid]);
+  const key = cellsKey(cells);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 칸 목록은 key로 비교한다
+  const kernel = useMemo(() => makeBarnesKernel(grid.rows, grid.cols, cells), [grid.rows, grid.cols, key]);
   const barnes = useMemo(() => (model === "barnes" ? barnesGrid(kernel, matrix, "fade") : null), [model, kernel, matrix]);
-  const fit = useMemo(() => (model === "ischial" ? fitIschial(matrix, kernel.n) : null), [model, matrix, kernel.n]);
+  const fit = useMemo(
+    () => (model === "ischial" ? fitIschial(matrix, kernel.n, undefined, kernel.cells) : null),
+    [model, matrix, kernel],
+  );
   const points = useMemo<SamplePoint[]>(() => {
     const xs = sensorAxis(grid.cols);
     const ys = sensorAxis(grid.rows);
-    return matrix.flatMap((row, r) => row.map((v, c) => ({ x: xs[c], y: ys[r], v: Number.isFinite(v) ? v : 0 })));
-  }, [matrix, grid.rows, grid.cols]);
+    return kernel.cells.map(([r, c]) => {
+      const v = matrix[r]?.[c];
+      return { x: xs[c], y: ys[r], v: Number.isFinite(v) ? (v as number) : 0 };
+    });
+  }, [matrix, grid.rows, grid.cols, kernel]);
   const field = model === "barnes" ? barnes : (fit?.field ?? null);
 
   return (
     <div className="flex flex-col gap-2.5">
       {field ? (
-        <HeightField3D field={field} n={kernel.n} points={points} tone="card" label="좌판 압력 3D 곡면. 흰 점은 센서 16개의 값" />
+        <HeightField3D field={field} n={kernel.n} points={points} tone="card" label={`좌판 압력 3D 곡면. 흰 점은 센서 ${kernel.cells.length}개의 값`} />
       ) : (
         <p className="py-10 text-center text-[12px] text-muted">센서 값이 없습니다.</p>
       )}

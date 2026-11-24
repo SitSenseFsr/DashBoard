@@ -9,7 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { CenterOfPressure, PostureId } from "@/api/live/types";
 import type { PostureWeights } from "@/lib/postureBlend";
-import { barnesGrid, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
+import { allCells, barnesGrid, type Cell, cellsKey, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
 import {
   attachAnatomy,
@@ -78,8 +78,10 @@ const DENT_SEG = 64;
 const RIM_PX = Math.round((DENT_RIM * HEAT_PX) / HEAT_W);
 
 export interface SeatSceneProps {
-  /** 좌판 4×4, matrix[row][col]. row 0 = 앞, col 0 = 앉은 사람의 왼쪽. 값 0~1 */
+  /** 좌판 격자(4×4 또는 13개 배치의 5×5), matrix[row][col]. row 0 = 앞, col 0 = 앉은 사람의 왼쪽. 값 0~1 */
   matrix: number[][];
+  /** 센서가 있는 칸. 없으면 모든 칸에 센서가 있다고 본다(4×4) */
+  cells?: readonly Cell[];
   cop: CenterOfPressure | null;
   /** 아바타를 움직이는 방법: 자세 하나로 전환하거나(pose), 자세별 가중치로 섞는다(blend) */
   drive: AvatarDrive;
@@ -127,7 +129,7 @@ interface SceneApi {
  * 아바타는 자세 하나로 전환(pose)하거나, 압력에서 나눈 자세별 가중치로 섞어(blend) 연속으로 움직인다.
  * 드래그로 회전, 스크롤로 확대한다. 디자인 시안은 이슈 #29에 있다.
  */
-export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
+export function SeatScene({ matrix, cells, cop, drive, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<SceneApi | null>(null);
   const [loading, setLoading] = useState<"loading" | "ready" | "error">("loading");
@@ -148,17 +150,21 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   const flat = useMemo(() => matrix.flat(), [matrix]);
   const rows = matrix.length;
   const cols = matrix[0]?.length ?? 0;
+  const sensorCells = useMemo(() => cells ?? allCells(rows, cols), [cells, rows, cols]);
+  const cellKey = cellsKey(sensorCells);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host || !rows || !cols) return;
-    const api = createScene(host, rows, cols, setLoading);
+    const api = createScene(host, rows, cols, sensorCells, setLoading);
     apiRef.current = api;
     return () => {
       api.dispose();
       apiRef.current = null;
     };
-  }, [rows, cols]);
+    // 칸 목록은 cellKey로 비교한다. 배치가 바뀔 때만 장면을 다시 만든다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, cols, cellKey]);
 
   useEffect(() => apiRef.current?.setTarget(flat), [flat]);
   useEffect(() => apiRef.current?.setCop(cop), [cop]);
@@ -390,6 +396,7 @@ function createScene(
   host: HTMLDivElement,
   rows: number,
   cols: number,
+  cells: readonly Cell[],
   onLoad: (s: "loading" | "ready" | "error") => void,
 ): SceneApi {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -571,7 +578,7 @@ function createScene(
   scene.add(desk);
 
   // 좌판 압력 지도: Barnes 보간 격자를 캔버스 텍스처로 입힌다
-  const kernel = makeBarnesKernel(rows, cols);
+  const kernel = makeBarnesKernel(rows, cols, cells);
   const heatCanvas = document.createElement("canvas");
   heatCanvas.width = heatCanvas.height = HEAT_PX;
   const heatCtx = heatCanvas.getContext("2d")!;
@@ -600,20 +607,30 @@ function createScene(
   // 쿠션 눌림: 깊이 = DENT_MAX × (1 − e^(−1.6·F)), F = Σ 센서값 × e^(−d²/2σ²).
   // 센서 자리마다 가우시안 종을 더하고, 여러 개가 겹쳐도 DENT_MAX를 넘지 않게 부드럽게 눌러 둔다.
   // 좌표: 앉은 사람의 왼쪽이 +x, 앞이 +z(압력 중심 표시와 같다). 면은 x축으로 −90° 돌아 있어 지역 y = −z다.
+  // 센서가 있는 칸(cells)마다 종을 놓는다. 종의 폭은 센서끼리 가장 가까운 거리의 평균에 맞춘다
   const xs = sensorAxis(cols).map((a) => (0.5 - a) * HEAT_W);
   const zs = sensorAxis(rows).map((a) => (0.5 - a) * HEAT_D);
-  const spacing = Math.min(cols > 1 ? Math.abs(xs[0] - xs[1]) : HEAT_W, rows > 1 ? Math.abs(zs[0] - zs[1]) : HEAT_D);
+  const cx = cells.map(([, c]) => xs[c]);
+  const cz = cells.map(([r]) => zs[r]);
+  const sensorCount = cells.length;
+  let nearest = 0;
+  for (let i = 0; i < sensorCount; i++) {
+    let best = Infinity;
+    for (let j = 0; j < sensorCount; j++) if (i !== j) best = Math.min(best, Math.hypot(cx[i] - cx[j], cz[i] - cz[j]));
+    nearest += Number.isFinite(best) ? best : HEAT_W;
+  }
+  const spacing = sensorCount > 1 ? nearest / sensorCount : HEAT_W;
   const twoSigma2 = 2 * (DENT_SIGMA * spacing) ** 2;
-  const gauss = (x: number, z: number, r: number, c: number) => Math.exp(-((x - xs[c]) ** 2 + (z - zs[r]) ** 2) / twoSigma2);
+  const gauss = (x: number, z: number, s: number) => Math.exp(-((x - cx[s]) ** 2 + (z - cz[s]) ** 2) / twoSigma2);
+  const cellIndex = cells.map(([r, c]) => r * cols + c);
   const heatPos = heatGeo.attributes.position as THREE.BufferAttribute;
   const vCount = heatPos.count;
-  const sensorCount = rows * cols;
   const dentW = new Float32Array(vCount * sensorCount);
   const rimMask = new Float32Array(vCount);
   for (let v = 0; v < vCount; v++) {
     const x = heatPos.getX(v);
     const z = -heatPos.getY(v);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) dentW[v * sensorCount + r * cols + c] = gauss(x, z, r, c);
+    for (let s = 0; s < sensorCount; s++) dentW[v * sensorCount + s] = gauss(x, z, s);
     const edge = Math.min(HEAT_W / 2 - Math.abs(x), HEAT_D / 2 - Math.abs(z));
     const t = Math.min(1, Math.max(0, edge / DENT_RIM));
     rimMask[v] = t * t * (3 - 2 * t);
@@ -622,7 +639,7 @@ function createScene(
   const shapeCushion = () => {
     for (let v = 0; v < vCount; v++) {
       let f = 0;
-      for (let s = 0; s < sensorCount; s++) f += dentW[v * sensorCount + s] * shown[s];
+      for (let s = 0; s < sensorCount; s++) f += dentW[v * sensorCount + s] * shown[cellIndex[s]];
       // 테두리는 쿠션 몸통 윗면(DENT_MAX 아래)보다 조금 더 내려가 몸통 안으로 들어간다(겹친 면이 깜빡이지 않게)
       heatPos.setZ(v, -(DENT_MAX + 0.01) * (1 - rimMask[v]) - depthOf(f) * rimMask[v]);
     }
@@ -632,7 +649,7 @@ function createScene(
   /** 좌판 위 (x, z) 지점이 파인 깊이. 압력 중심 표시를 면에 붙일 때 쓴다 */
   const depthAt = (x: number, z: number) => {
     let f = 0;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) f += gauss(x, z, r, c) * shown[r * cols + c];
+    for (let s = 0; s < sensorCount; s++) f += gauss(x, z, s) * shown[cellIndex[s]];
     return depthOf(f);
   };
   shapeCushion();

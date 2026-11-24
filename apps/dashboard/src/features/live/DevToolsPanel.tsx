@@ -73,7 +73,7 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
           >
             <span className="flex items-center gap-2">
               <Activity className="size-4" aria-hidden />
-              센서 원시값 보기 (16채널)
+              센서 원시값 보기
             </span>
             <ChevronRight className="size-4" aria-hidden />
           </Link>

@@ -12,6 +12,17 @@ import type { HelloMessage, SensorGrid } from "./types";
  *          앞
  *
  * 아바타·무게중심·균형은 앉은 사람 기준(row 0 = 앞, col 0 = 앉은 사람의 왼쪽)이 필요해 rotateSeat180으로 돌려 쓴다.
+ *
+ * 4×4가 아닌 배치(좌판 13개, seeds/sensor_layout_seat13.json)는 서버 배치가 이미 실제 배선이다. 앉은 사람 기준으로
+ * 적혀 있으니 정면 모습이 되게 180도만 돌린다. 13개 배치를 정면에서 보면 다음과 같다.
+ *
+ *              뒤
+ *       C3  C1  C0
+ *   C8              C5
+ *   C9      C10     C2
+ *   C11             C4
+ *   C12     C6      C7
+ *              앞
  */
 export const SERIAL_SEAT_CHANNELS: readonly (readonly number[])[] = [
   [9, 8, 1, 0],
@@ -20,20 +31,26 @@ export const SERIAL_SEAT_CHANNELS: readonly (readonly number[])[] = [
   [15, 14, 7, 6],
 ];
 
-/** 이 hello의 좌판을 실제 방석 배선 순서로 다시 놓는가: ESP32 시리얼에서 온 4×4 좌판일 때만 */
+/** 4×4 좌판인가(예전 방석 배선 순서를 다시 놓는 배치) */
+function isFourByFour(seat: SensorGrid): boolean {
+  return seat.rows === SERIAL_SEAT_CHANNELS.length && seat.cols === SERIAL_SEAT_CHANNELS[0].length;
+}
+
+/** 이 hello의 좌판을 의자 정면에서 본 모습으로 다시 놓는가: ESP32 시리얼에서 온 좌판일 때 */
 export function usesSerialSeatWiring(hello: HelloMessage | null): boolean {
-  const seat = hello?.layout.seat;
-  return hello?.source === "serial" && seat?.rows === SERIAL_SEAT_CHANNELS.length && seat.cols === SERIAL_SEAT_CHANNELS[0].length;
+  return hello?.source === "serial" && Boolean(hello.layout?.seat);
 }
 
 /**
- * 시리얼 hello의 좌판 채널을 실제 배선 위치로 바꾼 hello. 센서 id는 채널을 따라간다(C9 자리에는 서버에서
+ * 시리얼 hello의 좌판을 의자 정면에서 본 모습으로 바꾼 hello. 4×4면 채널을 실제 배선 위치로 바꾼다. 센서 id는 채널을 따라간다(C9 자리에는 서버에서
  * C9였던 센서의 id). 기준 자세 평균처럼 서버가 id로 보내는 값이 같은 센서에 붙게 하기 위해서다.
  * 샘플(mock)·재생(replay)은 서버 배치로 값을 만들었으므로 바꾸지 않는다.
  */
 export function withSerialSeatWiring(hello: HelloMessage): HelloMessage {
   if (!usesSerialSeatWiring(hello)) return hello;
   const seat = hello.layout.seat;
+  // 4×4가 아닌 배치는 서버 배치(앉은 사람 기준)를 정면 모습으로 돌리기만 한다
+  if (!isFourByFour(seat)) return { ...hello, layout: { ...hello.layout, seat: rotateSeat180(seat) } };
   const idOf = new Map(seat.sensors.flatMap((s) => (s.channel === null ? [] : [[s.channel, s.id] as const])));
   const sensors = seat.sensors.map((s) => {
     if (s.channel === null) return s;

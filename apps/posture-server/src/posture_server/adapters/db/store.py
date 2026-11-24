@@ -424,13 +424,19 @@ def _layout_rows(grid: Grid, part: str) -> list[tuple]:
     for s in grid.sensors:
         x = _unit(s.col, grid.cols)
         y = _unit(s.row, grid.rows)
-        side = "left" if s.col < grid.cols / 2 else "right"
+        side = _half(s.col, grid.cols, "left", "right")
         if part == "seat":
-            region = "front" if s.row < grid.rows / 2 else "back"
+            region = _half(s.row, grid.rows, "front", "back")
         else:
-            region = "upper" if s.row < grid.rows / 2 else "lower"
+            region = _half(s.row, grid.rows, "upper", "lower")
         rows.append((s.id, part, side, region, x, y, s.channel))
     return rows
+
+
+def _half(index: int, size: int, low: str, high: str) -> str:
+    """Which half an index falls in; an odd grid's middle row or column is 'center'."""
+    middle = (size - 1) / 2
+    return low if index < middle else high if index > middle else "center"
 
 
 def _unit(index: int, size: int) -> float:

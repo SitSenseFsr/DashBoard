@@ -14,8 +14,8 @@ const ADC_MAX = 4095;
 const PRESSED = 50;
 
 /**
- * 실시간 화면의 "센서 값" 카드: ESP32가 보낸 좌판 FSR 16개의 ADC 원시값(0~4095)을
- * 좌판 배치(4×4, 실제 방석이면 의자 정면에서 본 모습)대로 숫자로 보인다. 칸 색은 값의 세기, 빨간 테두리는 4095 포화,
+ * 실시간 화면의 "센서 값" 카드: ESP32가 보낸 좌판 FSR의 ADC 원시값(0~4095)을
+ * 좌판 배치(4×4 또는 13개, 실제 방석이면 의자 정면에서 본 모습)대로 숫자로 보인다. 칸 색은 값의 세기, 빨간 테두리는 4095 포화,
  * 주황 테두리는 서버가 이번 1초를 접촉 불량으로 본 채널이다. 자세한 점검은 /sensors에서 한다.
  */
 export function SensorValuesPanel() {
@@ -56,8 +56,10 @@ export function SensorValuesPanel() {
         <span className="text-center text-[11px] text-muted">{fromFront ? "뒤" : "앞"}</span>
         <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}>
           {cells.map((s, i) => {
-            if (!s || s.channel === null) {
-              return <div key={s?.id ?? `empty-${i}`} className="h-[52px] rounded-[8px] border border-dashed border-card-border" />;
+            // 센서가 없는 칸(13개 배치의 빈자리)은 비워 두고, 배선이 안 된 센서 자리만 점선으로 보인다
+            if (!s) return <div key={`empty-${i}`} className="h-[52px]" aria-hidden />;
+            if (s.channel === null) {
+              return <div key={s.id} className="h-[52px] rounded-[8px] border border-dashed border-card-border" />;
             }
             const v = raw?.[s.channel] ?? null;
             const pressed = v !== null && v > PRESSED;
