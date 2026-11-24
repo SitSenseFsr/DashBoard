@@ -17,6 +17,10 @@ import { FRAME_SMOOTH_MS, IDLE_INTERVAL_MS, smoothFrames, STALE_MS } from "./fra
  *   두 축 중 작은 쪽은 큰 쪽 대비 비율만큼 줄여 한 방향 기울기가 다른 자세와 섞이지 않게 한다.
  *   한 번에 튀지 않게 LEAN_TAU_MS로 살짝 부드럽게 한다.
  * - 접촉 불량: 순간 0인 값은 빼고(smoothFrames skipDropouts), 못 읽은 채널은 HOLD_MS까지 직전 값을 쓴다.
+ * - 다리 꼬기: 위로 올린 다리의 허벅지가 좌판에서 떠서 그쪽 앞 센서가 덜 눌린다(2026-11-24 13개 배치 측정:
+ *   오른다리를 꼬면 C11·C12, 왼다리를 꼬면 C4·C7이 덜 들어왔다). 좌우 허벅지(앞쪽 절반) 무게 차이를 쓰고,
+ *   몸을 옆으로 기울일 때 같이 생기는 엉덩이(뒤쪽 절반) 차이는 CROSS_REAR_K만큼 뺀다. 기준을 잡지 않으므로
+ *   꼰 채로 앉아도, 오래 꼬고 있어도 그대로 보인다.
  */
 export const AVATAR_GAIN = 12;
 const DEADBAND = 0.015;
@@ -25,10 +29,21 @@ const SETTLE_MS = 3000;
 const LEAN_TAU_MS = 200;
 const HOLD_MS = 1500;
 const DRIFT_TAU_MS = 60_000;
+/** 다리 꼬기: |앞쪽 좌우 차이 − CROSS_REAR_K × 뒤쪽 좌우 차이|가 START부터 보이기 시작해 FULL에서 끝까지 꼰다 */
+const CROSS_START = 0.3;
+const CROSS_FULL = 0.6;
+const CROSS_REAR_K = 0.5;
+const CROSS_TAU_MS = 400;
 
 const NEUTRAL: PostureWeights = { P0: 1, P1: 0, P2: 0, P3: 0, P4: 0, P5: 0 };
 
 type Balance = { lr: number; fb: number };
+
+/** 아바타를 움직이는 값: 자세 비율과 다리 꼬기(+ = 오른다리를 위로, − = 왼다리를 위로, 0~1 크기) */
+export interface AvatarMotion {
+  weights: PostureWeights;
+  cross: number;
+}
 
 /** 채널 순서 값을 격자 행 우선으로 놓는다. 못 읽은 값(NaN)은 그대로 둔다 */
 function rowMajor(grid: SensorGrid, norm: readonly number[]): number[] {
@@ -41,6 +56,40 @@ function rowMajor(grid: SensorGrid, norm: readonly number[]): number[] {
 
 function soft(d: number): number {
   return Math.min(1, AVATAR_GAIN * Math.sign(d) * Math.max(0, Math.abs(d) - DEADBAND));
+}
+
+/**
+ * 다리 꼬기 점수(−1~1). + = 오른쪽 허벅지가 가벼움(오른다리를 위로 꼼), − = 왼쪽 허벅지가 가벼움.
+ * values는 행 우선(row 0 = 앞, col 0 = 앉은 사람의 왼쪽). 가운데 열·줄은 쓰지 않는다.
+ */
+export function thighCrossScore(values: readonly number[], rows: number, cols: number): number {
+  const midR = (rows - 1) / 2;
+  const midC = (cols - 1) / 2;
+  let fl = 0;
+  let fr = 0;
+  let bl = 0;
+  let br = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = values[r * cols + c] ?? 0;
+      if (!Number.isFinite(x) || c === midC || r === midR) continue;
+      if (r < midR) {
+        if (c < midC) fl += x;
+        else fr += x;
+      } else if (c < midC) bl += x;
+      else br += x;
+    }
+  }
+  const eps = 1e-6;
+  const front = (fl - fr) / (fl + fr + eps);
+  const rear = (bl - br) / (bl + br + eps);
+  return front - CROSS_REAR_K * rear;
+}
+
+/** 다리 꼬기 점수를 0~1 크기(부호 유지)로 바꾼다 */
+export function crossAmount(score: number): number {
+  const m = (Math.abs(score) - CROSS_START) / (CROSS_FULL - CROSS_START);
+  return Math.sign(score) * Math.min(1, Math.max(0, m));
 }
 
 /** 기준 대비 좌우(lr, + = 왼쪽이 무거움)·앞뒤(fb, + = 앞이 무거움) 변화를 자세 비율로 바꾼다 */
@@ -63,34 +112,43 @@ export class AvatarSignal {
   private lastAt: number[] = [];
   private ref: Balance | null = null;
   private lean: Balance = { lr: 0, fb: 0 };
+  private cross = 0;
   private settle: { lr: number; fb: number; n: number; from: number; until: number } | null = null;
   private prevT: number | null = null;
+  private prevCrossT: number | null = null;
 
   reset(): void {
     this.ref = null;
     this.settle = null;
     this.prevT = null;
+    this.prevCrossT = null;
+    this.cross = 0;
   }
 
   /**
    * values: 행 우선 0~1, NaN = 이번에 못 읽음. t: frame 시각(ms).
-   * 앉아 있지 않으면 기준을 버리고 null, 기준을 잡는 동안은 기준 자세(P0)를 돌려준다.
+   * 앉아 있지 않으면 기준을 버리고 null, 기준을 잡는 동안은 기준 자세(P0)를 돌려준다. 다리 꼬기는 기준 없이 바로 낸다.
    */
-  update(values: readonly number[], rows: number, cols: number, seated: boolean, t: number): PostureWeights | null {
+  update(values: readonly number[], rows: number, cols: number, seated: boolean, t: number): AvatarMotion | null {
     const v = this.fill(values, t);
     if (!seated) {
       this.reset();
       return null;
     }
+    const crossDt = this.prevCrossT === null ? 0 : Math.max(0, t - this.prevCrossT);
+    this.prevCrossT = t;
+    const target = crossAmount(thighCrossScore(v, rows, cols));
+    this.cross += (crossDt > 0 ? 1 - Math.exp(-crossDt / CROSS_TAU_MS) : 1) * (target - this.cross);
+    const cross = this.cross;
     const { leftRight: lr, frontBack: fb } = pressureStats(v, rows, cols).balance;
     if (!this.ref) {
       if (!this.settle) this.settle = { lr: 0, fb: 0, n: 0, from: t + SETTLE_SKIP_MS, until: t + SETTLE_SKIP_MS + SETTLE_MS };
       const st = this.settle;
-      if (t < st.from) return NEUTRAL;
+      if (t < st.from) return { weights: NEUTRAL, cross };
       st.lr += lr;
       st.fb += fb;
       st.n += 1;
-      if (t < st.until) return NEUTRAL;
+      if (t < st.until) return { weights: NEUTRAL, cross };
       this.ref = { lr: st.lr / st.n, fb: st.fb / st.n };
       this.settle = null;
       this.lean = { lr: 0, fb: 0 };
@@ -105,7 +163,7 @@ export class AvatarSignal {
     const b = 1 - Math.exp(-dt / LEAN_TAU_MS);
     this.lean.lr += b * (lr - ref.lr - this.lean.lr);
     this.lean.fb += b * (fb - ref.fb - this.lean.fb);
-    return leanWeights(this.lean.lr, this.lean.fb);
+    return { weights: leanWeights(this.lean.lr, this.lean.fb), cross };
   }
 
   /** 못 읽은 채널은 HOLD_MS까지 직전 값, 그보다 오래면 0 */
@@ -123,7 +181,7 @@ export class AvatarSignal {
 }
 
 /**
- * 20Hz frame으로 아바타 자세 비율을 낸다(10Hz로 갱신). 꺼져 있거나 frame이 없거나 끊겼거나
+ * 20Hz frame으로 아바타 자세 비율과 다리 꼬기를 낸다(10Hz로 갱신). 꺼져 있거나 frame이 없거나 끊겼거나
  * 앉아 있지 않으면 null이다(그때는 1초 값으로 움직인다).
  */
 export function useAvatarWeights(
@@ -131,7 +189,7 @@ export function useAvatarWeights(
   lastSecondT: number | null,
   grid: SensorGrid,
   seated: boolean,
-): PostureWeights | null {
+): AvatarMotion | null {
   const { frames } = useLiveFrames(enabled ? 100 : IDLE_INTERVAL_MS);
   const [signal] = useState(() => new AvatarSignal());
   return useMemo(() => {

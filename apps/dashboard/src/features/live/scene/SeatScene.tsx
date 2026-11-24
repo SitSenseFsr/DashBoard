@@ -38,7 +38,7 @@ import {
   type Hands,
 } from "./avatarMotion";
 import { buildDesk, updateDesk } from "./desk";
-import { CHAIN, POSES, SEAT, type Pose } from "./poses";
+import { CHAIN, CROSS_POSES, LEG_BONES, POSES, SEAT, type Pose } from "./poses";
 import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useDesk, useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
@@ -85,6 +85,8 @@ export interface SeatSceneProps {
   cop: CenterOfPressure | null;
   /** 아바타를 움직이는 방법: 자세 하나로 전환하거나(pose), 자세별 가중치로 섞는다(blend) */
   drive: AvatarDrive;
+  /** 다리 꼬기(blend일 때만): + = 오른다리를 위로, − = 왼다리를 위로, 크기 0~1. 기본 0 */
+  legCross?: number;
   seated: boolean;
   /** 왼쪽 위 상태 표시(좁은 화면에서만 보인다) */
   status: { code: string; name: string; color: string; caption: string };
@@ -110,6 +112,7 @@ interface SceneApi {
   setTarget: (values: number[]) => void;
   setCop: (cop: CenterOfPressure | null) => void;
   setDrive: (drive: AvatarDrive) => void;
+  setLegCross: (cross: number) => void;
   setSeated: (seated: boolean) => void;
   setView: (i: number) => void;
   setBodyMode: (mode: BodyMode) => void;
@@ -129,7 +132,7 @@ interface SceneApi {
  * 아바타는 자세 하나로 전환(pose)하거나, 압력에서 나눈 자세별 가중치로 섞어(blend) 연속으로 움직인다.
  * 드래그로 회전, 스크롤로 확대한다. 디자인 시안은 이슈 #29에 있다.
  */
-export function SeatScene({ matrix, cells, cop, drive, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
+export function SeatScene({ matrix, cells, cop, drive, legCross = 0, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<SceneApi | null>(null);
   const [loading, setLoading] = useState<"loading" | "ready" | "error">("loading");
@@ -169,6 +172,7 @@ export function SeatScene({ matrix, cells, cop, drive, seated, status, riskTime 
   useEffect(() => apiRef.current?.setTarget(flat), [flat]);
   useEffect(() => apiRef.current?.setCop(cop), [cop]);
   useEffect(() => apiRef.current?.setDrive(drive), [drive, loading]);
+  useEffect(() => apiRef.current?.setLegCross(legCross), [legCross, loading]);
   useEffect(() => apiRef.current?.setSeated(seated), [seated, loading]);
   useEffect(() => apiRef.current?.setView(view), [view]);
   useEffect(() => apiRef.current?.setBodyMode(bodyMode), [bodyMode, loading]);
@@ -763,6 +767,8 @@ function createScene(
   // blend 모드: 자세별 가중치로 섞은 목표 자세를 매 프레임 조금씩 따라간다
   let driveKind: AvatarDrive["kind"] = "pose";
   let blendWeights: PostureWeights | null = null;
+  // 다리 꼬기(+ = 오른다리 위, − = 왼다리 위). blend 목표의 다리 뼈만 꼰 자세 쪽으로 돌린다
+  let legCross = 0;
   const follow = {
     q: {} as Record<string, THREE.Quaternion>,
     pos: new THREE.Vector3(),
@@ -848,6 +854,8 @@ function createScene(
         acc += w[id];
         q.slerp(target.q[name], w[id] / acc);
       }
+      const cross = baked.get(legCross > 0 ? "cross-R" : "cross-L");
+      if (cross && Math.abs(legCross) > 1e-3 && LEG_BONES.has(name)) q.slerp(cross.q[name], Math.min(1, Math.abs(legCross)));
     }
     follow.pos.set(0, 0, 0);
     for (const [id, b] of baked) follow.pos.addScaledVector(b.pos, w[id as PostureId] ?? 0);
@@ -961,6 +969,13 @@ function createScene(
         const q: Record<string, THREE.Quaternion> = {};
         for (const name in rest) q[name] = bones[name].quaternion.clone();
         baked.set(id, { q, pos: model.position.clone() });
+      }
+      // 다리 꼬기는 다리 뼈만 쓴다. 위치(pos)는 섞지 않으므로 follow.pos 계산에서 가중치가 0이다
+      for (const [side, p] of Object.entries(CROSS_POSES)) {
+        applyPose(p);
+        const q: Record<string, THREE.Quaternion> = {};
+        for (const name in rest) q[name] = bones[name].quaternion.clone();
+        baked.set(`cross-${side}`, { q, pos: model.position.clone() });
       }
       // 잔상을 기준 자세(P0)로 세운다. 뼈 이름은 원본과 같다
       const p0 = baked.get("P0");
@@ -1106,6 +1121,10 @@ function createScene(
     setCop(c) {
       copMarker.visible = c !== null;
       if (c) copTarget.set(-c.x * SENSOR_HALF_X, copMarker.position.y, -c.y * SENSOR_HALF_Z);
+    },
+    setLegCross(cross) {
+      legCross = Number.isFinite(cross) ? Math.max(-1, Math.min(1, cross)) : 0;
+      if (driveKind === "blend") computeBlend();
     },
     setDrive(drive) {
       if (drive.kind === "blend") {

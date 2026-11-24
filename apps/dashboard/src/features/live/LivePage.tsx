@@ -63,17 +63,27 @@ function LiveSeatScene({
 }) {
   const norm = useFrameNorm(frames, lastSecondT);
   // 아바타는 앉은 직후의 압력을 기준으로 한 변화량을 키워서 움직인다(포화된 방석, avatarSignal.ts)
-  const weights = useAvatarWeights(frames, lastSecondT, grid, props.seated);
+  const motion = useAvatarWeights(frames, lastSecondT, grid, props.seated);
   const fromFrames = useMemo(() => {
     if (!norm) return null;
     const matrix = toMatrix(grid, norm);
     return { matrix, cop: props.seated ? pressureStats(matrix.flat(), grid.rows, grid.cols).cop : null };
   }, [norm, grid, props.seated]);
   const drive = useMemo<AvatarDrive>(
-    () => (weights && props.drive.kind === "blend" ? { kind: "blend", weights } : props.drive),
-    [weights, props.drive],
+    () => (motion && props.drive.kind === "blend" ? { kind: "blend", weights: motion.weights } : props.drive),
+    [motion, props.drive],
   );
-  return <SeatScene {...props} matrix={fromFrames?.matrix ?? props.matrix} cop={fromFrames ? fromFrames.cop : props.cop} drive={drive} />;
+  // 다리 꼬기는 압력으로 움직일 때(blend)만 보인다
+  const legCross = drive.kind !== "blend" ? 0 : motion ? motion.cross : (props.legCross ?? 0);
+  return (
+    <SeatScene
+      {...props}
+      matrix={fromFrames?.matrix ?? props.matrix}
+      cop={fromFrames ? fromFrames.cop : props.cop}
+      drive={drive}
+      legCross={legCross}
+    />
+  );
 }
 
 /** 오른쪽 압력 분포도 3D 뷰와 같은 frame 값으로 그린다 */
@@ -134,7 +144,7 @@ export function LivePage() {
   const [avatarSource] = useAvatarSource();
   const avatarFollowsPosture = followsPosture(avatarSource);
   const replayScore = useReplayScore(lastSecond);
-  const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0 });
+  const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0, cross: 0 });
   const [auto, setAuto] = useState(false);
   const [pickId, setPickId] = useState<PostureId>("P0");
   const [demo, setDemo] = useState(false);
@@ -221,7 +231,7 @@ export function LivePage() {
       const e = ease(Math.min(1, el / AUTO_MOVE_MS));
       if (now - lastSet > 50) {
         lastSet = now;
-        setSliders({ lr: from[0] + (to[0] - from[0]) * e, fb: from[1] + (to[1] - from[1]) * e, slump: from[2] + (to[2] - from[2]) * e });
+        setSliders((s) => ({ ...s, lr: from[0] + (to[0] - from[0]) * e, fb: from[1] + (to[1] - from[1]) * e, slump: from[2] + (to[2] - from[2]) * e }));
       }
       if (el > AUTO_MOVE_MS + AUTO_HOLD_MS) {
         k = (k + 1) % AUTO_KEYS.length;
@@ -353,6 +363,7 @@ export function LivePage() {
               lastSecondT={lastSecond?.t ?? null}
               matrix={view.matrix}
               cells={cells}
+              legCross={mode === "manual" ? sliders.cross : 0}
               cop={view.cop}
               drive={drive}
               seated={view.seated}

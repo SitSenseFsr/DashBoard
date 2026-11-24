@@ -13,6 +13,8 @@ export interface Sliders {
   lr: number;
   fb: number;
   slump: number;
+  /** 다리 꼬기: −1 왼다리 위 ~ 1 오른다리 위 */
+  cross: number;
 }
 
 const MODES: ReadonlyArray<{ value: ControlMode; label: string }> = [
@@ -96,6 +98,8 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
                   onChange={(fb) => p.onSliders({ ...p.sliders, fb })} />
                 <Slider id="sl-slump" label="등 말림" value={p.sliders.slump} min={0} max={1} ends={["없음", "구부정"]}
                   onChange={(slump) => p.onSliders({ ...p.sliders, slump })} />
+                <Slider id="sl-cross" label="다리 꼬기" value={p.sliders.cross} min={-1} max={1} ends={["왼다리 위", "오른다리 위"]}
+                  onChange={(cross) => p.onSliders({ ...p.sliders, cross })} />
                 <GhostButton pressed={p.auto} onClick={() => p.onAuto(!p.auto)}>
                   {p.auto ? "자동 움직임 멈추기" : "자동 움직임 시작"}
                 </GhostButton>

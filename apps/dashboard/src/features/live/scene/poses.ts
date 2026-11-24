@@ -133,6 +133,26 @@ export const POSES: Record<PostureId, Pose> = {
   ),
 };
 
+/**
+ * 다리 꼬기. 자세(P0~P5)와 따로 다리 뼈에만 섞는다(SeatScene의 legCross).
+ * R: 오른다리를 왼다리 위로 올린다. 오른쪽 허벅지가 왼쪽 무릎 쪽으로 비스듬히 올라가고 정강이는 그 위에서 내려온다.
+ * L: R을 좌우로 바꾼 것.
+ */
+const CROSS_R = pose({
+  RightUpLeg: v(0.3, 0.26, 1),
+  RightLeg: v(0.06, -1, 0.32),
+  RightFoot: v(0, -0.5, 0.86),
+  LeftUpLeg: v(0.05, -0.04, 1),
+  LeftLeg: v(0.02, -1, 0.06),
+});
+
+export const CROSS_POSES = { R: CROSS_R, L: mirror(CROSS_R) } as const;
+
+/** 다리 꼬기를 섞는 뼈 */
+export const LEG_BONES: ReadonlySet<string> = new Set(
+  SIDES.flatMap((s) => [`${s}UpLeg`, `${s}Leg`, `${s}Foot`, `${s}ToeBase`]),
+);
+
 /** 뼈와 그 뼈가 가리킬 자식 뼈. 부모부터 차례로 겨눈다 */
 export const CHAIN: ReadonlyArray<readonly [string, string]> = [
   ["Hips", "Spine"],
