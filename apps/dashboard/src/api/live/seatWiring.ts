@@ -19,7 +19,7 @@ import type { HelloMessage, SensorGrid } from "./types";
  *              뒤
  *       C3  C1  C0
  *   C8              C5
- *   C9      C10     C2
+ *   C9      C14     C2
  *   C11             C4
  *   C12     C6      C7
  *              앞

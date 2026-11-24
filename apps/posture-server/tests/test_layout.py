@@ -78,7 +78,7 @@ def test_seat13_layout_matches_the_drawing():
     Seen from the front of the chair (top = back):
          C3  C1  C0
     C8               C5
-    C9      C10      C2
+    C9      C14      C2
     C11              C4
     C12     C6       C7
     The middle column and the middle row belong to neither half."""
@@ -89,12 +89,13 @@ def test_seat13_layout_matches_the_drawing():
     layout.validate_channels(16)
     seat = layout.seat
     assert (seat.rows, seat.cols) == (5, 5)
-    assert sorted(s.channel for s in seat.sensors) == list(range(13))
+    # C10 was replaced by C14 at the centre on 2026-11-24
+    assert sorted(s.channel for s in seat.sensors) == [*range(10), 11, 12, 14]
     front_view = {(seat.rows - 1 - s.row, seat.cols - 1 - s.col): s.channel for s in seat.sensors}
     assert front_view == {
         (0, 1): 3, (0, 2): 1, (0, 3): 0,
         (1, 0): 8, (1, 4): 5,
-        (2, 0): 9, (2, 2): 10, (2, 4): 2,
+        (2, 0): 9, (2, 2): 14, (2, 4): 2,
         (3, 0): 11, (3, 4): 4,
         (4, 0): 12, (4, 2): 6, (4, 4): 7,
     }
