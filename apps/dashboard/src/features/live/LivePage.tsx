@@ -13,6 +13,7 @@ import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLo
 import { ConnectionNotice } from "./ConnectionNotice";
 import { SensorValuesPanel } from "./SensorValuesPanel";
 import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
+import { useAvatarWeights } from "./avatarSignal";
 import { useFrameNorm } from "./frameView";
 import { POSTURE_WORDS } from "@/lib/postureWords";
 import { ModelPicker, modelLabel } from "./ModelPicker";
@@ -53,28 +54,23 @@ function LiveSeatScene({
   frames,
   grid,
   lastSecondT,
-  blendBase,
   ...props
 }: ComponentProps<typeof SeatScene> & {
   frames: boolean;
   grid: SensorGrid;
   lastSecondT: number | null;
-  blendBase: number[] | undefined;
 }) {
   const norm = useFrameNorm(frames, lastSecondT);
+  // 아바타는 앉은 직후의 압력을 기준으로 한 변화량을 키워서 움직인다(포화된 방석, avatarSignal.ts)
+  const weights = useAvatarWeights(frames, lastSecondT, grid, props.seated);
   const fromFrames = useMemo(() => {
     if (!norm) return null;
     const matrix = toMatrix(grid, norm);
-    const values = matrix.flat();
-    return {
-      matrix,
-      cop: props.seated ? pressureStats(values, grid.rows, grid.cols).cop : null,
-      weights: props.seated ? decompose(values, blendBase) : null,
-    };
-  }, [norm, grid, props.seated, blendBase]);
+    return { matrix, cop: props.seated ? pressureStats(matrix.flat(), grid.rows, grid.cols).cop : null };
+  }, [norm, grid, props.seated]);
   const drive = useMemo<AvatarDrive>(
-    () => (fromFrames?.weights && props.drive.kind === "blend" ? { kind: "blend", weights: fromFrames.weights } : props.drive),
-    [fromFrames, props.drive],
+    () => (weights && props.drive.kind === "blend" ? { kind: "blend", weights } : props.drive),
+    [weights, props.drive],
   );
   return <SeatScene {...props} matrix={fromFrames?.matrix ?? props.matrix} cop={fromFrames ? fromFrames.cop : props.cop} drive={drive} />;
 }
@@ -132,7 +128,7 @@ export function LivePage() {
 
   const [mode, setMode] = useState<ControlMode>("live");
   const [avatarSource] = useAvatarSource();
-  const avatarFollowsPosture = followsPosture(avatarSource, hello?.model?.kind);
+  const avatarFollowsPosture = followsPosture(avatarSource);
   const replayScore = useReplayScore(lastSecond);
   const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0 });
   const [auto, setAuto] = useState(false);
@@ -351,7 +347,6 @@ export function LivePage() {
               frames={frameDisplay}
               grid={grid}
               lastSecondT={lastSecond?.t ?? null}
-              blendBase={blendBase}
               matrix={view.matrix}
               cop={view.cop}
               drive={drive}
