@@ -4,7 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { type Inference, isPostureId, POSTURE_IDS, type PostureId, type ReplayNote } from "@/api/live/types";
 import { POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
 import type { PostureWeights } from "@/lib/postureBlend";
-import { POSTURE_WORDS } from "@/lib/postureWords";
+import { legCrossWords, POSTURE_WORDS } from "@/lib/postureWords";
 import type { ControlMode } from "./DevToolsPanel";
 import type { ReplayScore } from "./replayScore";
 
@@ -27,6 +27,8 @@ export interface PosturePanelProps {
   replayScore?: ReplayScore | null;
   /** 아바타가 압력 패턴 대신 서버가 확정한 자세를 따르는 중인지(설명 문장을 맞춘다) */
   avatarFollowsPosture?: boolean;
+  /** 아바타가 다리를 꼬고 있는가: 1 = 오른다리 위, −1 = 왼다리 위, 0 = 안 꼼 */
+  crossSide?: 1 | 0 | -1;
 }
 
 const MODE_BADGE: Record<ControlMode, string | null> = { live: null, manual: "가상 센서", pick: "자세 선택" };
@@ -36,7 +38,11 @@ const MODE_BADGE: Record<ControlMode, string | null> = { live: null, manual: "�
  * 자세 코드, 패턴 유사도, 계산 설명은 "자세히" 안에 둔다(#55).
  */
 export function PosturePanel(p: PosturePanelProps) {
-  const words = p.shownId ? POSTURE_WORDS[p.shownId] : null;
+  const posture = p.shownId ? POSTURE_WORDS[p.shownId] : null;
+  const cross = p.crossSide ? legCrossWords(p.crossSide) : null;
+  // 바른 자세에서 다리만 꼬았으면 다리 꼬기를 제목으로, 다른 자세와 겹치면 제목 아래에 덧붙인다
+  const crossOnly = cross !== null && (p.shownId === "P0" || p.shownId === null);
+  const words = posture && crossOnly ? { ...posture, state: cross.state, tip: cross.tip } : posture;
   const color = p.shownId ? POSTURE_COLORS[p.shownId] : "var(--color-posture-away)";
   const badge = MODE_BADGE[p.mode];
   const proba = p.mode === "live" ? (p.inference?.proba ?? null) : null;
@@ -51,11 +57,12 @@ export function PosturePanel(p: PosturePanelProps) {
         <span className="mt-2 size-3 flex-none rounded-full" style={{ background: color, boxShadow: `0 0 0 6px color-mix(in srgb, ${color} 22%, transparent)` }} aria-hidden />
         <div className="min-w-0">
           <p className="text-[24px] font-bold leading-8 text-heading">{words ? words.state : p.title}</p>
+          {cross && !crossOnly ? <p className="mt-1 text-[14px] font-medium text-body">{cross.note}</p> : null}
           <p className="mt-1 text-[13px] text-muted">{p.meta}</p>
         </div>
       </div>
 
-      {words && p.shownId !== "P0" ? (
+      {words && (p.shownId !== "P0" || crossOnly) ? (
         <p className="rounded-[12px] bg-surface-2 px-3.5 py-3 text-[14px] leading-6 text-body">{words.tip}</p>
       ) : null}
 
