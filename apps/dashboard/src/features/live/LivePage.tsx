@@ -8,7 +8,7 @@ import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
 import { decompose, pressureStats, similarity, synthesize, TEMPLATES, topPosture } from "@/lib/postureBlend";
 import { useApi, useQuery } from "@/api/rest";
-import { BaselineNotice } from "./BaselinePanels";
+import { ActiveProfileBadge, BaselineNotice } from "./BaselinePanels";
 import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { SensorValuesPanel } from "./SensorValuesPanel";
@@ -339,6 +339,7 @@ export function LivePage() {
   return (
     <div className="flex flex-col gap-5">
       <ConnectionNotice />
+      <ActiveProfileBadge />
       <BaselineNotice />
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         <div className="min-w-0 lg:sticky lg:top-4 lg:flex-1">

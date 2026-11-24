@@ -43,8 +43,9 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 
 | 경로 | 하는 일 |
 | --- | --- |
-| `GET/POST /api/users`, `PATCH /api/users/{id}` | 프로필 목록, 추가, 이름 바꾸기. 비밀번호 없는 프로필이다 |
+| `GET/POST /api/users`, `PATCH/DELETE /api/users/{id}` | 프로필 목록, 추가, 이름 바꾸기, 삭제. 비밀번호 없는 프로필이다. 삭제하면 그 사용자의 Baseline·세션·자세·알림 기록도 모두 지우고, 지금 쓰는 프로필과 마지막 프로필은 지울 수 없다(409) |
 | `GET/PUT /api/active-user` | 지금 의자에 앉은 사용자. 바꾸면 열린 세션을 닫고 `hello`를 다시 보낸다 |
+| `POST /api/active-user/confirm` | 재착석 확인("맞아요"). 10분 넘게 비웠다가 앉거나 서버를 켠 뒤 처음 앉으면 `hello.confirm.pending`이 켜지고, 확인하기 전에는 판정과 기록을 하지 않는다 |
 | `GET/PATCH /api/users/{id}/settings` | 지속 판단 시간(`thresholdSec`, 5~600)과 알림 방식(`alertMethod`) |
 | `POST /api/calibrations`, `GET /api/calibrations/current`, `DELETE /api/calibrations/{id}` | 지금 앉은 사용자의 Calibration 시작, 상태, 취소. 진행 상황은 WS `calibration` 메시지로도 온다 |
 | `GET /api/users/{id}/baselines`, `GET /api/users/{id}/baselines/active`, `POST /api/baselines/{id}/activate` | Baseline 이력, 사용 중인 것, 이전 것 다시 쓰기 |
@@ -121,7 +122,7 @@ uv run ruff check .                        # 린트
 
 | 테이블 | 언제 |
 | --- | --- |
-| `user` | 처음 실행할 때 `기본 사용자`(id 1) 하나를 만든다. 프로필은 REST로 추가한다 |
+| `user` | 사용자가 하나도 없을 때만(처음 실행) `기본 사용자`(id 1)를 만든다. 지운 프로필은 다시 만들지 않는다. 프로필은 REST로 추가한다 |
 | `app_setting` | 지금 앉은 사용자 id(`active_user_id`)와 고른 분류기 id(`active_model_id`). 설계서에 없는 테이블이다 |
 | `baseline` | Calibration이 끝날 때 새 행. 그 사용자의 다른 Baseline은 `is_active = 0`이 된다 |
 | `posture_episode` | 확정된 자세가 바뀔 때마다 한 구간. `change_type`은 지속 판단 시간 이상이면 `sustained`, 짧으면 `transient`, P0이면 `NULL` |

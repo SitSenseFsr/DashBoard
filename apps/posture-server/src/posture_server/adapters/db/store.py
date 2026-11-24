@@ -107,10 +107,12 @@ class Store:
             )
 
     def _ensure_default_user(self) -> None:
-        """User 1 always exists so a fresh chair works before anyone adds a profile."""
+        """A fresh chair gets user 1 so it works before anyone adds a profile. Only when there is
+        no user at all: a profile that was deleted must not come back on the next start."""
         with self.conn:
             self.conn.execute(
-                "INSERT OR IGNORE INTO user (user_id, user_name, created_at) VALUES (?, ?, ?)",
+                "INSERT INTO user (user_id, user_name, created_at)"
+                " SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM user)",
                 (DEFAULT_USER_ID, DEFAULT_USER_NAME, iso(_now_ms())),
             )
 
@@ -231,13 +233,38 @@ class Store:
                 )
         return self.get_user(user_id)
 
+    def delete_user(self, user_id: int) -> bool:
+        """Delete the user and everything recorded for them, children first, in one transaction
+        (nothing is deleted if a step fails). False when there is no such user. The schema has no
+        ON DELETE CASCADE on purpose: an existing database file could not be given one."""
+        if self.get_user(user_id) is None:
+            return False
+        sessions = "SELECT session_id FROM session WHERE user_id = ?"
+        frames = f"SELECT frame_id FROM sensor_frame WHERE session_id IN ({sessions})"
+        episodes = f"SELECT episode_id FROM posture_episode WHERE session_id IN ({sessions})"
+        steps = (
+            f"DELETE FROM alert_event WHERE episode_id IN ({episodes})",
+            f"DELETE FROM posture_episode WHERE session_id IN ({sessions})",
+            f"DELETE FROM posture_record WHERE frame_id IN ({frames})",
+            f"DELETE FROM sensor_value WHERE frame_id IN ({frames})",
+            f"DELETE FROM sensor_frame WHERE session_id IN ({sessions})",
+            "DELETE FROM session WHERE user_id = ?",
+            "DELETE FROM baseline WHERE user_id = ?",
+            "DELETE FROM user WHERE user_id = ?",
+        )
+        with self.conn:
+            for sql in steps:
+                self.conn.execute(sql, (user_id,) * (sql.count("?")))
+        return True
+
     def get_active_user_id(self) -> int:
         row = self.conn.execute(
             "SELECT value FROM app_setting WHERE key = ?", (ACTIVE_USER_KEY,)
         ).fetchone()
         if row is not None and self.get_user(int(row[0])) is not None:
             return int(row[0])
-        return DEFAULT_USER_ID
+        first = self.conn.execute("SELECT MIN(user_id) FROM user").fetchone()[0]
+        return int(first) if first is not None else DEFAULT_USER_ID
 
     def set_active_user_id(self, user_id: int) -> None:
         with self.conn:

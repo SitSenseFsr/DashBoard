@@ -131,6 +131,7 @@ def test_models_api_lists_and_switches(client):
 
 def test_second_reports_the_raw_decision_of_the_active_model(client):
     monitor = client.app_state.monitor
+    monitor.confirm()  # the first seat after start asks for confirmation
     store = monitor.repo
     store.insert_baseline(compute_baseline(1, [second(2000, 2000)] * 3, LAYOUT.seat), T0)
     monitor.baseline_changed(1)

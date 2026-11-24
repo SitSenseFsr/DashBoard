@@ -247,6 +247,21 @@ def build_router(store: Store, monitor: SeatMonitor) -> APIRouter:
         monitor.user_settings_changed(user_id)
         return _user_out(user, monitor.user_id)
 
+    @router.delete("/users/{user_id}", status_code=204, tags=["users"])
+    async def delete_user(user_id: int) -> None:
+        """Deletes the profile and every record of it (Baselines, sessions, postures, alerts).
+        The active profile and the last remaining profile cannot be deleted."""
+        need_user(user_id)
+        if len(store.list_users()) <= 1:
+            raise ApiError(409, "last_user", "마지막 프로필은 삭제할 수 없습니다")
+        if user_id == monitor.user_id:
+            raise ApiError(
+                409,
+                "user_active",
+                "지금 쓰는 프로필은 삭제할 수 없습니다. 다른 프로필로 바꾼 뒤 지우세요",
+            )
+        store.delete_user(user_id)
+
     @router.get("/active-user", tags=["users"])
     async def get_active_user() -> UserOut:
         return _user_out(need_user(monitor.user_id), monitor.user_id)
@@ -254,6 +269,12 @@ def build_router(store: Store, monitor: SeatMonitor) -> APIRouter:
     @router.put("/active-user", tags=["users"])
     async def set_active_user(body: ActiveUserIn) -> UserOut:
         monitor_call(monitor.set_active_user, body.user_id)
+        return _user_out(need_user(monitor.user_id), monitor.user_id)
+
+    @router.post("/active-user/confirm", tags=["users"])
+    async def confirm_active_user() -> UserOut:
+        """The sitter says they are the active profile. Judging and recording start after this."""
+        monitor.confirm()
         return _user_out(need_user(monitor.user_id), monitor.user_id)
 
     # settings (F7-1, F8-4) -------------------------------------------------------------
