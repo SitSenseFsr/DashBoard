@@ -5,7 +5,7 @@ import { POSTURE_IDS, type PostureId } from "@/api/live/types";
 import { POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
 import { createStoredChoice } from "@/lib/storedChoice";
 import { MockSitterControls } from "./BaselinePanels";
-import { AVATAR_SOURCES, QUALITY_MODES, useAvatarSource, useSceneQuality } from "./scene/quality";
+import { AVATAR_SOURCES, DESK_MODES, QUALITY_MODES, useAvatarSource, useDesk, useSceneQuality } from "./scene/quality";
 
 export type ControlMode = "live" | "manual" | "pick";
 export interface Sliders {
@@ -45,6 +45,7 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
   const [openState, setOpenState] = useDevToolsOpen();
   const [quality, setQuality] = useSceneQuality();
   const [avatarSource, setAvatarSource] = useAvatarSource();
+  const [desk, setDesk] = useDesk();
   const open = openState === "open";
   return (
     <section className="rounded-[18px] border border-dashed border-card-border bg-surface">
@@ -119,6 +120,11 @@ export function DevToolsPanel(p: DevToolsPanelProps) {
             <h3 className="text-[13px] font-semibold text-body">3D 화질</h3>
             <Segmented label="3D 화질" options={QUALITY_MODES} value={quality} onChange={setQuality} />
             <p className="text-[12px] text-muted">가볍게는 해상도와 그림자를 낮춥니다. 자동은 느릴 때 스스로 가볍게 바꿉니다.</p>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <h3 className="text-[13px] font-semibold text-body">책상</h3>
+            <Segmented label="책상" options={DESK_MODES} value={desk} onChange={setDesk} />
           </div>
         </div>
       ) : null}
