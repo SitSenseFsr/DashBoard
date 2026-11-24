@@ -57,3 +57,17 @@ def test_parse_rejects_duplicate_ids_and_bad_coords():
     grid["sensors"][1] = {"id": "S02", "channel": 1, "row": 0, "col": 5}
     with pytest.raises(ValueError):
         parse_layout({"seat": grid, "back": {"rows": 1, "cols": 1, "sensors": []}})
+
+
+def test_cushion_layout_matches_the_real_wiring():
+    """seeds/sensor_layout_cushion.json: the first real cushion, as the person sits on it.
+    The dashboard shows the same wiring seen from the front (C9 C8 | C1 C0 on top)."""
+    from pathlib import Path
+
+    seeds = Path(__file__).resolve().parents[1] / "seeds"
+    layout = load_layout(seeds / "sensor_layout_cushion.json")
+    layout.validate_channels(16)
+    seat = layout.seat
+    assert sorted(seat.left_channels()) == list(range(8))
+    assert sorted(seat.front_channels()) == [4, 5, 6, 7, 12, 13, 14, 15]
+    assert {s.channel: s.id for s in seat.sensors} == {k: f"S{k + 1:02d}" for k in range(16)}

@@ -7,14 +7,17 @@ import contextlib
 import logging
 import time
 from collections import deque
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from posture_server.adapters.db.store import iso
 from posture_server.adapters.http import messages
 from posture_server.adapters.source import FrameSource
 from posture_server.sensors.aggregate import summarize_second
+from posture_server.sensors.dropout import DropoutFiller
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
+from posture_server.sensors.presence import PresenceConfig, PresenceFilter
 from posture_server.sessions.monitor import SeatMonitor
 
 log = logging.getLogger(__name__)
@@ -61,6 +64,7 @@ class ClientQueue:
 class LiveConfig:
     channel_count: int
     total_min: float
+    presence: PresenceConfig = field(default_factory=PresenceConfig)
 
 
 class LiveHub:
@@ -81,6 +85,10 @@ class LiveHub:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._seq = 0
         self._buckets: dict[int, list[tuple[int, ...]]] = {}
+        # FSR 접촉 불량(0)을 빈 값으로 다루고 직전 유효값으로 채운다(#85)
+        self._dropouts = DropoutFiller(config.channel_count)
+        # 빈 의자의 노이즈와 앉아 있을 때의 값 끊김에 seated가 흔들리지 않게 한다
+        self._presence = PresenceFilter(layout.seat, config.total_min, config.presence)
         self._emitted_up_to = 0  # ms; frames before this boundary arrive too late
         self._tasks: list[asyncio.Task[None]] = []
 
@@ -134,13 +142,24 @@ class LiveHub:
             self.config.channel_count,
             self.layout,
             self.config.total_min,
+            presence=self.config.presence,
             user={"id": user.user_id, "name": user.name} if user else None,
             baseline=None
             if baseline is None or baseline.created_ms is None
             else {"id": baseline.baseline_id, "createdAt": iso(baseline.created_ms)},
             threshold_ms=m.threshold_ms if m is not None else messages.ALERT_THRESHOLD_MS,
             alert_method=m.alert_method if m is not None else "dashboard",
+            model=m.model() if m is not None else None,
         )
+
+    def run_soon(self, fn: Callable[[], None]) -> None:
+        """Run ``fn`` on the event loop thread (the thread that owns the monitor and the
+        database). For source threads that need to change server state."""
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        with contextlib.suppress(RuntimeError):  # loop closing during shutdown
+            loop.call_soon_threadsafe(fn)
 
     def broadcast_hello(self) -> None:
         """Re-send hello when the user, their settings or their Baseline changed."""
@@ -183,12 +202,33 @@ class LiveHub:
             del self._buckets[stale]
         self._emitted_up_to = end_ms
         summary = summarize_second(
-            raws, self.layout.seat, self.config.channel_count, self.config.total_min
+            raws,
+            self.layout.seat,
+            self.config.channel_count,
+            self.config.total_min,
+            self._dropouts,
         )
+        summary = self._presence.update(summary, raws)
+        # A replay source knows what was sitting on the chair in this second (the true label).
+        note = getattr(self.source, "second_note", None)
+        replay = note(start_ms) if note is not None else None
         if self.monitor is None:
-            return [messages.second(end_ms, summary)]
+            return [
+                messages.second(end_ms, summary, replay=replay, presence=self._presence.last)
+            ]
         r = self.monitor.on_second(end_ms, summary)
-        out = [messages.second(end_ms, summary, r.posture, r.deviation_ms, r.alert)]
+        out = [
+            messages.second(
+                end_ms,
+                summary,
+                r.posture,
+                r.deviation_ms,
+                r.alert,
+                r.inference,
+                replay,
+                presence=self._presence.last,
+            )
+        ]
         if r.calibration is not None:
             out.append(messages.calibration(end_ms, r.calibration))
         return out

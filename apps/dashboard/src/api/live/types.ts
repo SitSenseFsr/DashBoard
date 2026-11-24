@@ -39,19 +39,71 @@ export interface SensorLayout {
   back: SensorGrid;
 }
 
+/** 착석 판정 규칙(posture-server sensors/presence.py) */
+export interface SeatedRule {
+  totalMin: number;
+  minChannels?: number;
+  pressedShare?: number;
+  enterSeconds?: number;
+  leaveSeconds?: number;
+}
+
 export interface HelloMessage {
   type: "hello";
   serverVersion: string;
-  source: "serial" | "mock";
+  /** "replay"는 측정 CSV 재생. 참가자가 바뀔 때마다 user.name과 baseline이 그 참가자의 것으로 바뀐다 */
+  source: "serial" | "mock" | "replay";
   channelCount: number;
   frameHz: number;
   layout: SensorLayout;
-  seated: { totalMin: number };
+  /** minChannels·pressedShare·enterSeconds·leaveSeconds는 노이즈에 강한 착석 판정을 하는 서버만 보낸다 */
+  seated: SeatedRule;
   alert: { thresholdMs: number; method?: "dashboard" | "vibration" };
   /** 지금 의자에 앉은 사용자(프로필). 브라우저 mock과 예전 서버에는 없다 */
   user?: { id: number; name: string } | null;
   /** 그 사용자가 사용 중인 Baseline. null이면 서버가 자세와 알림을 판단하지 않는다 */
   baseline?: { id: number; createdAt: string } | null;
+  /** 지금 자세를 판단하는 분류기. 브라우저 mock과 예전 서버에는 없다 */
+  model?: ModelSummary | null;
+}
+
+/** 자세 분류기. id가 "rules"면 임시 규칙, 그 밖에는 서버가 읽은 학습 모델 */
+export interface ModelSummary {
+  id: string;
+  kind: "rules" | "sklearn";
+  /** "rules", "random_forest", "svm" ... */
+  name: string;
+  inputConfig: "A" | "B" | "C" | null;
+  nFeatures: number | null;
+  classes: string[];
+  nSamples: number | null;
+  trainedSubjects: number | null;
+  createdAt: string | null;
+  /** 학습에서 뺀 측정 참가자로 낸 성적. 기록이 없으면 null */
+  evaluation?: ModelEvaluation | null;
+}
+
+export interface ModelEvaluation {
+  accuracy: number;
+  macroF1: number;
+  nSamples: number;
+  testSubjects: number;
+  /** 자세 id별 재현율 */
+  recall: Record<string, number>;
+}
+
+/** 그 1초에 대한 분류기의 판단 그대로(다수결 전). posture는 이 판단 5개의 다수결이다 */
+export interface Inference {
+  modelId: string;
+  prediction: PostureId;
+  /** 자세별 확률. 그 모델이 학습한 자세만 있다. 규칙은 null */
+  proba: Partial<Record<PostureId, number>> | null;
+}
+
+/** 측정 CSV 재생일 때 그 1초에 재생한 참가자와 측정할 때 붙인 자세(정답). 참가자 사이 빈 의자면 posture가 null */
+export interface ReplayNote {
+  participant: string;
+  posture: PostureId | null;
 }
 
 export type SerialState = "searching" | "connected" | "disconnected";
@@ -110,10 +162,14 @@ export interface SecondMessage {
   type: "second";
   t: number;
   frames: number;
+  /** 접촉 불량으로 값이 없던 채널 번호(contracts/ws-live.md). 브라우저 mock과 예전 서버는 보내지 않는다 */
+  missing?: number[];
   median: number[];
   norm: number[];
   total: number;
   seated: boolean;
+  /** 이번 1초의 착석 근거: 프레임의 pressedShare 이상에서 눌린 채널 수와 그 부하 합(0~1씩). 옛 서버는 보내지 않는다 */
+  presence?: { channels: number; load: number } | null;
   cop: CenterOfPressure | null;
   balance: Balance;
   /** 등받이가 연결되기 전까지 null */
@@ -122,6 +178,10 @@ export interface SecondMessage {
   posture: PostureResult | null;
   /** 알림 판단이 생기기 전까지 null */
   alert: AlertState | null;
+  /** 판단하지 않은 초(미착석, Baseline 없음)와 예전 서버에서는 없거나 null */
+  inference?: Inference | null;
+  /** 측정 CSV 재생이 아니면 없거나 null */
+  replay?: ReplayNote | null;
 }
 
 export type CalibrationState = "waiting_seat" | "measuring" | "waiting_stand" | "done" | "cancelled";

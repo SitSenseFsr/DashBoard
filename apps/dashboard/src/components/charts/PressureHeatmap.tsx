@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import { rotateSeat180 } from "@/api/live/seatWiring";
 import type { CenterOfPressure, SensorGrid } from "@/api/live/types";
 import { barnesGrid, makeBarnesKernel } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor, heatTextColor } from "@/lib/heatColor";
@@ -77,16 +78,22 @@ export interface SeatHeatmapProps {
   /** second.median (ADC, 칸 안에 표시) */
   median?: readonly number[] | null;
   mode: HeatmapMode;
+  /** grid·cop는 앉은 사람 기준(row 0 = 앞). true면 의자 정면에서 본 모습으로 돌려 그린다 */
+  fromFront?: boolean;
   cop?: CenterOfPressure | null;
   className?: string;
 }
 
 /**
- * 좌판 히트맵. 위가 앞(무릎 쪽), 왼쪽이 앉은 사람의 왼쪽이다.
+ * 좌판 히트맵. 위가 앞(무릎 쪽), 왼쪽이 앉은 사람의 왼쪽이다. fromFront면 의자 정면에서 본 모습으로
+ * 그린다(180도 돌려 위가 뒤, 왼쪽이 앉은 사람의 오른쪽).
  * grid: 칸마다 센서 id와 값, interp: Barnes 2회 패스 24×24 보간(가장자리 감쇠) 칸.
  * CoP는 흰 테두리의 파란 점.
  */
-export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHeatmapProps) {
+export function SeatHeatmap({ grid: seatGrid, norm, median, mode, cop: seatCop, fromFront = false, className }: SeatHeatmapProps) {
+  const grid = useMemo(() => (fromFront ? rotateSeat180(seatGrid) : seatGrid), [fromFront, seatGrid]);
+  const cop = fromFront && seatCop ? { x: -seatCop.x, y: -seatCop.y } : seatCop;
+  const labels = fromFront ? { top: "뒤", left: "우", right: "좌", bottom: "앞" } : { top: "앞", left: "좌", right: "우", bottom: "뒤" };
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
   const cellFracX = 1 / grid.cols;
   const cellFracY = 1 / grid.rows;
@@ -96,8 +103,8 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
 
   return (
     <div className={cn("grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto] items-center gap-2", className)}>
-      <EdgeLabel className="col-start-2 justify-self-center">앞</EdgeLabel>
-      <EdgeLabel className="col-start-1 row-start-2">좌</EdgeLabel>
+      <EdgeLabel className="col-start-2 justify-self-center">{labels.top}</EdgeLabel>
+      <EdgeLabel className="col-start-1 row-start-2">{labels.left}</EdgeLabel>
       <div className="relative col-start-2 row-start-2 aspect-square w-full">
         {mode === "grid" ? (
           <div
@@ -110,6 +117,8 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
             {sorted.map((s) => {
               const v = matrix[s.row]?.[s.col] ?? 0;
               const raw = s.channel !== null ? median?.[s.channel] : undefined;
+              // 이름은 ESP32 채널 번호(C0~C15). 배선 안 된 자리만 센서 id로 부른다
+              const name = s.channel !== null ? `C${s.channel}` : s.id;
               return (
                 <div
                   key={s.id}
@@ -120,9 +129,9 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
                     gridRow: s.row + 1,
                     gridColumn: s.col + 1,
                   }}
-                  title={`${s.id} · ${Number.isFinite(raw) ? raw : "—"}`}
+                  title={`${name} · ${Number.isFinite(raw) ? raw : "—"}`}
                 >
-                  <span className="text-[10px] font-semibold opacity-80">{s.id}</span>
+                  <span className="text-[10px] font-semibold opacity-80">{name}</span>
                   <span className="num self-end text-[13px] font-bold leading-4">
                     {Number.isFinite(raw) ? raw : "—"}
                   </span>
@@ -141,8 +150,8 @@ export function SeatHeatmap({ grid, norm, median, mode, cop, className }: SeatHe
           />
         ) : null}
       </div>
-      <EdgeLabel className="col-start-3 row-start-2">우</EdgeLabel>
-      <EdgeLabel className="col-start-2 row-start-3 justify-self-center">뒤</EdgeLabel>
+      <EdgeLabel className="col-start-3 row-start-2">{labels.right}</EdgeLabel>
+      <EdgeLabel className="col-start-2 row-start-3 justify-self-center">{labels.bottom}</EdgeLabel>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveSeconds } from "@/api/live";
+import { rotateSeat180, usesSerialSeatWiring } from "@/api/live/seatWiring";
 import { POSTURE_IDS, POSTURE_LABELS, type PostureId, type SensorGrid } from "@/api/live/types";
 import { toMatrix } from "@/components/charts";
 import { formatClock, POSTURE_COLORS } from "@/lib/posture";
@@ -10,9 +11,15 @@ import { useApi, useQuery } from "@/api/rest";
 import { BaselineNotice } from "./BaselinePanels";
 import { BodyRiskPanel, createRiskTracker, diffRisk, prependRiskLog, type RiskLogEntry } from "./BodyRiskPanel";
 import { ConnectionNotice } from "./ConnectionNotice";
+import { SensorValuesPanel } from "./SensorValuesPanel";
 import { DevToolsPanel, type ControlMode, type Sliders } from "./DevToolsPanel";
+import { useAvatarWeights } from "./avatarSignal";
 import { useFrameNorm } from "./frameView";
+import { POSTURE_WORDS } from "@/lib/postureWords";
+import { ModelPicker, modelLabel } from "./ModelPicker";
 import { PosturePanel } from "./PosturePanel";
+import { useReplayScore } from "./replayScore";
+import { followsPosture, useAvatarSource } from "./scene/quality";
 import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
 import { BalancePanel, PressureMapPanel } from "./SidePanels";
 import { type ReplayControls, type ReplayState, TimelineCard } from "./TimelineCard";
@@ -47,28 +54,23 @@ function LiveSeatScene({
   frames,
   grid,
   lastSecondT,
-  blendBase,
   ...props
 }: ComponentProps<typeof SeatScene> & {
   frames: boolean;
   grid: SensorGrid;
   lastSecondT: number | null;
-  blendBase: number[] | undefined;
 }) {
   const norm = useFrameNorm(frames, lastSecondT);
+  // 아바타는 앉은 직후의 압력을 기준으로 한 변화량을 키워서 움직인다(포화된 방석, avatarSignal.ts)
+  const weights = useAvatarWeights(frames, lastSecondT, grid, props.seated);
   const fromFrames = useMemo(() => {
     if (!norm) return null;
     const matrix = toMatrix(grid, norm);
-    const values = matrix.flat();
-    return {
-      matrix,
-      cop: props.seated ? pressureStats(values, grid.rows, grid.cols).cop : null,
-      weights: props.seated ? decompose(values, blendBase) : null,
-    };
-  }, [norm, grid, props.seated, blendBase]);
+    return { matrix, cop: props.seated ? pressureStats(matrix.flat(), grid.rows, grid.cols).cop : null };
+  }, [norm, grid, props.seated]);
   const drive = useMemo<AvatarDrive>(
-    () => (fromFrames?.weights && props.drive.kind === "blend" ? { kind: "blend", weights: fromFrames.weights } : props.drive),
-    [fromFrames, props.drive],
+    () => (weights && props.drive.kind === "blend" ? { kind: "blend", weights } : props.drive),
+    [weights, props.drive],
   );
   return <SeatScene {...props} matrix={fromFrames?.matrix ?? props.matrix} cop={fromFrames ? fromFrames.cop : props.cop} drive={drive} />;
 }
@@ -81,6 +83,7 @@ function LivePressureMap({
   seated,
   norm,
   cop,
+  fromFront,
 }: {
   frames: boolean;
   grid: SensorGrid;
@@ -88,6 +91,7 @@ function LivePressureMap({
   seated: boolean;
   norm: readonly number[] | null;
   cop: ComponentProps<typeof PressureMapPanel>["cop"];
+  fromFront: boolean;
 }) {
   const frameNorm = useFrameNorm(frames, lastSecondT);
   const frameCop = useMemo(
@@ -95,16 +99,20 @@ function LivePressureMap({
     [frameNorm, seated, grid],
   );
   return frameNorm ? (
-    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} caption="초당 20번 받은 값으로 그린 추정치. 자세 판단은 1초 단위" />
+    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} fromFront={fromFront} />
   ) : (
-    <PressureMapPanel grid={grid} norm={norm} cop={cop} />
+    <PressureMapPanel grid={grid} norm={norm} cop={cop} fromFront={fromFront} />
   );
 }
 
 /** `/` 실시간 화면(요구사항 명세서 기능 10). 왼쪽 3D 착석 뷰, 오른쪽 지표, 아래 자세 기록 */
 export function LivePage() {
   const { hello, lastSecond, session } = useLiveSeconds();
-  const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  const rewired = usesSerialSeatWiring(hello);
+  // 실제 방석의 배선 배치는 의자 정면에서 본 모습이다. 아바타·무게중심·균형·3D 좌판은 앉은 사람 기준
+  // (row 0 = 앞, col 0 = 왼쪽)이어야 하므로 180도 돌린 격자를 쓰고, 압력 분포는 다시 정면 모습으로 그린다
+  const shownGrid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  const grid = useMemo(() => (rewired ? rotateSeat180(shownGrid) : shownGrid), [rewired, shownGrid]);
   const { api } = useApi();
   const userId = hello?.user?.id;
   const baselineId = hello?.baseline?.id;
@@ -119,6 +127,9 @@ export function LivePage() {
   );
 
   const [mode, setMode] = useState<ControlMode>("live");
+  const [avatarSource] = useAvatarSource();
+  const avatarFollowsPosture = followsPosture(avatarSource);
+  const replayScore = useReplayScore(lastSecond);
   const [sliders, setSliders] = useState<Sliders>({ lr: 0, fb: 0, slump: 0 });
   const [auto, setAuto] = useState(false);
   const [pickId, setPickId] = useState<PostureId>("P0");
@@ -244,12 +255,14 @@ export function LivePage() {
       const matrix = toMatrix(grid, lastSecond?.norm ?? null);
       const values = matrix.flat();
       const seated = lastSecond?.seated ?? false;
+      // 실제 방석 배선으로 다시 놓은 화면이면 서버 배치로 계산한 cop·balance 대신 화면 격자에서 다시 구한다
+      const local = rewired && lastSecond ? pressureStats(values, grid.rows, grid.cols) : null;
       return {
         matrix,
         values,
         seated,
-        cop: lastSecond?.cop ?? null,
-        balance: lastSecond?.balance ?? null,
+        cop: local ? (seated ? local.cop : null) : (lastSecond?.cop ?? null),
+        balance: local ? local.balance : (lastSecond?.balance ?? null),
         norm: lastSecond?.norm ?? null,
         serverPosture: seated ? (lastSecond?.posture?.id ?? null) : null,
       };
@@ -258,19 +271,23 @@ export function LivePage() {
     const matrix = Array.from({ length: grid.rows }, (_, r) => values.slice(r * grid.cols, r * grid.cols + grid.cols));
     const stats = pressureStats(values, grid.rows, grid.cols);
     return { matrix, values, seated: true, cop: stats.cop, balance: stats.balance, norm: toChannelOrder(grid, values), serverPosture: null };
-  }, [mode, grid, lastSecond, sliders, pickId, replayEntry]);
+  }, [mode, grid, lastSecond, sliders, pickId, replayEntry, rewired]);
 
   const sim = useMemo(() => (view.seated ? similarity(view.values) : null), [view]);
   // 실시간 모드(리플레이 아님)에서만 좌판 지도와 아바타를 20Hz frame으로 그린다
   const frameDisplay = mode === "live" && !replayEntry;
+  const liveNow = frameDisplay;
   const drive = useMemo<AvatarDrive>(
     () =>
       mode === "pick"
         ? { kind: "pose", id: pickId }
-        : view.seated
-          ? { kind: "blend", weights: decompose(view.values, mode === "live" && blendBase ? blendBase : undefined) }
-          : { kind: "pose", id: "P0" },
-    [mode, pickId, view, blendBase],
+        : !view.seated
+          ? { kind: "pose", id: "P0" }
+          : mode === "live" && avatarFollowsPosture && view.serverPosture
+            ? // 서버가 확정한 자세대로 움직인다(개발자 도구에서 고른다). 판단이 없으면 아래 압력 패턴으로 돌아간다
+              { kind: "pose", id: view.serverPosture }
+            : { kind: "blend", weights: decompose(view.values, mode === "live" && blendBase ? blendBase : undefined) },
+    [mode, pickId, view, blendBase, avatarFollowsPosture],
   );
 
   // 보여 줄 자세: 서버가 판단한 자세 → 없으면 가장 가까운 패턴(실시간·직접 조작) → 고른 자세
@@ -280,6 +297,9 @@ export function LivePage() {
       ? pickId
       : (view.serverPosture ?? (sim ? topPosture(sim) : null));
   const fromServer = mode === "live" && view.serverPosture !== null;
+  // 학습 모델이 이번 1초에 가장 높게 본 자세의 확률. 규칙이거나 리플레이 중이면 없다
+  const liveProba = mode === "live" && !replayEntry ? (lastSecond?.inference?.proba ?? null) : null;
+  const confidence = liveProba ? Math.max(0, ...Object.values(liveProba)) : null;
   const title = !lastSecond && mode === "live" ? "대기 중" : !view.seated ? "자리 비움" : shownId ? POSTURE_LABELS[shownId] : "분류 전";
   const durMs = lastSecond && session.stateSinceT !== null ? lastSecond.t - session.stateSinceT : 0;
   const meta = replayEntry ? (
@@ -293,7 +313,8 @@ export function LivePage() {
     mode === "live" ? (
       <>
         지속 <b className="font-mono font-medium text-heading">{formatClock(durMs)}</b>
-        {view.seated ? (fromServer ? " · 서버 판단(1초 단위)" : " · 가까운 패턴") : null}
+        {view.seated ? (fromServer ? ` · ${modelLabel(hello?.model) ?? "서버"} 판단(1초 단위)` : " · 가까운 패턴") : null}
+        {view.seated && fromServer && confidence !== null ? ` · 확신 ${Math.round(confidence * 100)}%` : null}
       </>
     ) : mode === "manual" ? (
       <>
@@ -309,8 +330,9 @@ export function LivePage() {
   }, [postureName]);
   const status = {
     caption: replayEntry ? "리플레이" : mode === "live" ? (fromServer ? "추정 자세" : "가까운 패턴") : mode === "manual" ? "가상 센서" : "자세 선택",
-    code: shownId ?? "—",
-    name: !view.seated ? "자리 비움" : shownId ? POSTURE_LABELS[shownId] : "분류 전",
+    // 처음 보는 사람도 알도록 자세 코드 대신 몸이 어떻게 됐는지 적는다(#71)
+    code: "",
+    name: !view.seated ? "자리 비움" : shownId ? POSTURE_WORDS[shownId].state : "분류 전",
     color: shownId ? POSTURE_COLORS[shownId] : "var(--color-muted)",
   };
 
@@ -325,20 +347,31 @@ export function LivePage() {
               frames={frameDisplay}
               grid={grid}
               lastSecondT={lastSecond?.t ?? null}
-              blendBase={blendBase}
               matrix={view.matrix}
               cop={view.cop}
               drive={drive}
               seated={view.seated}
               status={status}
               riskTime={mode === "live" && !replayEntry ? "real" : "demo"}
-              riskPosture={mode === "live" && view.seated ? view.serverPosture : null}
               onRisk={onRisk}
             />
           </div>
         </div>
         <aside className="flex min-w-0 flex-col gap-4 lg:w-[340px] lg:flex-none">
-          <PosturePanel mode={mode} shownId={shownId} title={title} meta={meta} similarity={sim} />
+          <PosturePanel
+            mode={mode}
+            shownId={shownId}
+            title={title}
+            meta={meta}
+            similarity={sim}
+            headerRight={mode === "live" ? <ModelPicker /> : null}
+            inference={liveNow ? (lastSecond?.inference ?? null) : null}
+            modelName={modelLabel(hello?.model)}
+            replay={liveNow ? (lastSecond?.replay ?? null) : null}
+            replayScore={liveNow ? replayScore : null}
+            avatarFollowsPosture={avatarFollowsPosture}
+          />
+          <SensorValuesPanel />
           {riskSnap ? <BodyRiskPanel snapshot={riskSnap} log={riskLog} onClear={() => setRiskLog([])} /> : null}
           <BalancePanel balance={view.balance} />
           <LivePressureMap
@@ -348,6 +381,7 @@ export function LivePage() {
             seated={view.seated}
             norm={view.norm}
             cop={view.cop}
+            fromFront={rewired}
           />
           <DevToolsPanel
             mode={mode}

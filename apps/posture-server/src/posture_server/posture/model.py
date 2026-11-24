@@ -1,0 +1,189 @@
+"""Posture classifiers the server can decide with: the interim rules, and scikit-learn models
+exported by ``posture-eval export`` (contracts/model-artifact.md).
+
+One classifier is active at a time (``SeatMonitor.model_id``). Each gives one raw decision per
+seated second; the 5-vote majority, deviation time and alerts stay the same for all of them.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from posture_server.baseline.model import Baseline
+from posture_server.features.vector import feature_row
+from posture_server.posture.rules import classify
+from posture_server.sensors.aggregate import SecondSummary
+from posture_server.sensors.layout import SensorLayout
+
+log = logging.getLogger(__name__)
+
+RULES_ID = "rules"
+MODEL_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+POSTURE_IDS = ("P0", "P1", "P2", "P3", "P4", "P5")
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """How the model did on measured subjects kept out of its training (meta.json)."""
+
+    accuracy: float
+    macro_f1: float
+    n_samples: int
+    test_subjects: int
+    recall: dict[str, float]  # posture id -> recall
+
+
+@dataclass(frozen=True)
+class ModelInfo:
+    id: str  # "rules", or the artifact folder name
+    kind: str  # "rules" | "sklearn"
+    name: str  # "rules", "random_forest", "svm", ...
+    input_config: str | None = None  # "A" | "B" | "C"
+    n_features: int | None = None
+    classes: tuple[str, ...] = ()
+    n_samples: int | None = None
+    trained_subjects: int | None = None
+    created_at: str | None = None
+    evaluation: Evaluation | None = None
+
+
+@dataclass(frozen=True)
+class Inference:
+    """One second's raw decision, before the majority vote."""
+
+    model_id: str
+    prediction: str
+    proba: dict[str, float] | None  # class -> probability; None when the classifier has none
+
+
+class Classifier(Protocol):
+    info: ModelInfo
+
+    def infer(self, s: SecondSummary, baseline: Baseline, layout: SensorLayout) -> Inference | None:
+        """Decision for one seated second, or None when it cannot be judged."""
+
+
+class RulesClassifier:
+    """Baseline-relative f1/f2 thresholds (posture/rules.py). No probabilities, no P5."""
+
+    info = ModelInfo(RULES_ID, "rules", "rules", classes=("P0", "P1", "P2", "P3", "P4"))
+
+    def infer(self, s: SecondSummary, baseline: Baseline, layout: SensorLayout) -> Inference | None:
+        prediction = classify(s, baseline)
+        return None if prediction is None else Inference(RULES_ID, prediction, None)
+
+
+class SklearnClassifier:
+    def __init__(self, info: ModelInfo, model: Any, columns: list[str]) -> None:
+        self.info = info
+        self._model = model
+        self._columns = columns
+
+    def infer(self, s: SecondSummary, baseline: Baseline, layout: SensorLayout) -> Inference | None:
+        if not s.seated or s.frames == 0:
+            return None
+        row = feature_row(s, baseline, layout)
+        x = [[row[c] for c in self._columns]]
+        if any(v is None for v in x[0]):
+            return None
+        proba = None
+        if hasattr(self._model, "predict_proba"):
+            p = self._model.predict_proba(x)[0]
+            proba = {str(c): float(v) for c, v in zip(self._model.classes_, p, strict=True)}
+            prediction = max(proba, key=proba.__getitem__)
+        else:
+            prediction = str(self._model.predict(x)[0])
+        return Inference(self.info.id, prediction, proba)
+
+
+def available_columns(layout: SensorLayout) -> set[str]:
+    """Feature columns ``feature_row`` can fill with this layout (wired sensors, f1, f2)."""
+    cols = {"f1", "f2", "df1", "df2"}
+    for sensor in (*layout.seat.sensors, *layout.back.sensors):
+        if sensor.channel is not None:
+            cols |= {f"x_{sensor.id}", f"d_{sensor.id}"}
+    return cols
+
+
+def _evaluation(meta: dict[str, Any]) -> Evaluation | None:
+    """``meta.json`` "evaluation", or None when it is missing or not in the expected shape."""
+    ev = meta.get("evaluation")
+    try:
+        subjects = ev["test_subjects"]
+        return Evaluation(
+            accuracy=float(ev["accuracy"]),
+            macro_f1=float(ev["macro_f1"]),
+            n_samples=int(ev["n_samples"]),
+            test_subjects=len(subjects) if isinstance(subjects, list) else int(subjects),
+            recall={str(k): float(v) for k, v in ev.get("recall", {}).items()},
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
+    """Read ``model.joblib`` + ``meta.json``. Raises ValueError when the server cannot use it.
+
+    ``joblib.load`` runs code from the file: only point the server at folders you made.
+    """
+    import joblib
+    import sklearn
+
+    if not MODEL_ID_PATTERN.fullmatch(folder.name):
+        raise ValueError("folder name must be letters, digits, '_', '.' or '-'")
+    try:
+        meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+        columns = [str(c) for c in meta["feature_columns"]]
+        classes = tuple(str(c) for c in meta["classes"])
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as e:
+        raise ValueError(f"meta.json: {e}") from e
+    missing = sorted(set(columns) - available_columns(layout))
+    if missing:
+        raise ValueError(f"needs features this server cannot compute: {missing[:5]}")
+    unknown = sorted(set(classes) - set(POSTURE_IDS))
+    if not classes or unknown:
+        raise ValueError(f"classes must be posture ids {POSTURE_IDS}, got {classes}")
+    trained_with = meta.get("sklearn_version")
+    if trained_with != sklearn.__version__:
+        log.warning(
+            "model %s was saved with scikit-learn %s, this server has %s",
+            folder.name,
+            trained_with,
+            sklearn.__version__,
+        )
+    model = joblib.load(folder / "model.joblib")
+    if [str(c) for c in getattr(model, "classes_", [])] != list(classes):
+        raise ValueError("meta.json classes do not match the model")
+    subjects = meta.get("trained_subjects")
+    info = ModelInfo(
+        id=folder.name,
+        kind="sklearn",
+        name=str(meta.get("model", folder.name)),
+        input_config=meta.get("input_config"),
+        n_features=len(columns),
+        classes=classes,
+        n_samples=meta.get("n_samples"),
+        trained_subjects=len(subjects) if isinstance(subjects, list) else None,
+        created_at=meta.get("created_at"),
+        evaluation=_evaluation(meta),
+    )
+    return SklearnClassifier(info, model, columns)
+
+
+def load_models(models_dir: Path, layout: SensorLayout) -> dict[str, Classifier]:
+    """Every usable artifact folder under ``models_dir``, by id. Bad ones are logged and skipped."""
+    found: dict[str, Classifier] = {}
+    for folder in sorted(p for p in models_dir.iterdir() if p.is_dir()):
+        if not (folder / "model.joblib").is_file():
+            continue
+        try:
+            found[folder.name] = load_model(folder, layout)
+            log.info("model %s loaded", folder.name)
+        except Exception as e:  # noqa: BLE001 - one bad artifact must not stop the server
+            log.warning("model %s skipped: %s", folder.name, e)
+    return found
