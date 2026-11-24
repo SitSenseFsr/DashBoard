@@ -489,7 +489,7 @@
           "calibration"
         ],
         "summary": "Start Calibration",
-        "description": "지금 앉은 사용자(active user)의 Calibration을 시작한다.",
+        "description": "지금 앉은 사용자(active user)의 Calibration을 시작한다.\nmock 소스면 합성 착석자가 이때부터 거의 움직이지 않는다(기준 자세로 앉은 것처럼).",
         "operationId": "start_calibration_api_calibrations_post",
         "responses": {
           "201": {
@@ -1005,6 +1005,134 @@
         }
       }
     },
+    "/api/models": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "List Models",
+        "description": "자세를 판단할 분류기 목록. 규칙(`rules`)과 `--models-dir`에서 읽은 학습 모델.",
+        "operationId": "list_models_api_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Models Api Models Get"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/active-model": {
+      "put": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Set Active Model",
+        "description": "다음 1초부터 이 분류기로 판단한다. 다수결은 다시 모으고 `hello`를 다시 보낸다.",
+        "operationId": "set_active_model_api_active_model_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveModelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mock/stand": {
       "post": {
         "tags": [
@@ -1158,6 +1286,21 @@
   },
   "components": {
     "schemas": {
+      "ActiveModelIn": {
+        "properties": {
+          "modelId": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Modelid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "modelId"
+        ],
+        "title": "ActiveModelIn"
+      },
       "ActiveUserIn": {
         "properties": {
           "userId": {
@@ -1400,6 +1543,43 @@
         ],
         "title": "ErrorOut"
       },
+      "EvaluationOut": {
+        "properties": {
+          "accuracy": {
+            "type": "number",
+            "title": "Accuracy"
+          },
+          "macroF1": {
+            "type": "number",
+            "title": "Macrof1"
+          },
+          "nSamples": {
+            "type": "integer",
+            "title": "Nsamples"
+          },
+          "testSubjects": {
+            "type": "integer",
+            "title": "Testsubjects"
+          },
+          "recall": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Recall"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accuracy",
+          "macroF1",
+          "nSamples",
+          "testSubjects",
+          "recall"
+        ],
+        "title": "EvaluationOut",
+        "description": "학습에서 뺀 측정 참가자로 낸 성적. 증강 참가자는 들어가지 않는다."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1456,6 +1636,123 @@
         },
         "type": "object",
         "title": "MockStandIn"
+      },
+      "ModelOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "`rules`(임시 규칙) 또는 모델 폴더 이름"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "sklearn"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "inputConfig": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "A",
+                  "B",
+                  "C"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputconfig"
+          },
+          "nFeatures": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nfeatures"
+          },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Classes"
+          },
+          "nSamples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nsamples"
+          },
+          "trainedSubjects": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trainedsubjects"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "inputConfig",
+          "nFeatures",
+          "classes",
+          "nSamples",
+          "trainedSubjects",
+          "createdAt",
+          "evaluation",
+          "active"
+        ],
+        "title": "ModelOut"
       },
       "SettingsOut": {
         "properties": {

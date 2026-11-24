@@ -11,6 +11,7 @@ export type UserSettings = Schemas["SettingsOut"];
 export type Calibration = Schemas["CalibrationOut"];
 export type Baseline = Schemas["BaselineOut"];
 export type AlertRecord = Schemas["AlertOut"];
+export type ModelRecord = Schemas["ModelOut"];
 export type AlertMethod = User["alertMethod"];
 
 export class ApiError extends Error {
@@ -74,6 +75,8 @@ export function createApi(base: string) {
       if (q.limit !== undefined) p.set("limit", String(q.limit));
       return request<AlertRecord[]>(base, "GET", `/api/alerts${p.size ? `?${p}` : ""}`);
     },
+    listModels: () => request<ModelRecord[]>(base, "GET", "/api/models"),
+    setActiveModel: (modelId: string) => request<ModelRecord>(base, "PUT", "/api/active-model", { modelId }),
     mockStand: (seconds = 6) => request<void>(base, "POST", "/api/mock/stand", { seconds }),
     mockLean: (x: number, y: number, seconds = 45) => request<void>(base, "POST", "/api/mock/lean", { x, y, seconds }),
   };

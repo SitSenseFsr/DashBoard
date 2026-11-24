@@ -37,8 +37,9 @@ import {
   placeArms,
   type Hands,
 } from "./avatarMotion";
+import { buildDesk, updateDesk } from "./desk";
 import { CHAIN, POSES, SEAT, type Pose } from "./poses";
-import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useSceneQuality, type SceneQuality } from "./quality";
+import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useDesk, useSceneQuality, type SceneQuality } from "./quality";
 
 const MODEL_URL = "/models/xbot.glb";
 const SKELETON_URL = "/models/skeleton.glb";
@@ -123,6 +124,7 @@ interface SceneApi {
   setRiskTime: (t: "real" | "demo") => void;
   setRiskPosture: (id: PostureId | null) => void;
   setQuality: (q: SceneQuality) => void;
+  setDesk: (on: boolean) => void;
   setOnLight: (fn: (light: boolean, fps: number | null) => void) => void;
   setOnRisk: (fn: ((s: RiskSnapshot | null) => void) | undefined) => void;
   dispose: () => void;
@@ -142,6 +144,8 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   const [riskOn, setRiskOn] = useState(false);
   // 화질은 개발자 도구에서 고르고 브라우저에 저장한다
   const [quality] = useSceneQuality();
+  // 책상: 개발자 도구에서 켜고 끄고 브라우저에 저장한다
+  const [deskChoice] = useDesk();
   // 기준 자세 잔상: 켜고 끈 상태를 브라우저에 저장한다
   const [ghostChoice, setGhostChoice] = useBaselineGhost();
   const ghostOn = ghostChoice === "on";
@@ -178,6 +182,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
   useEffect(() => apiRef.current?.setRiskPosture(riskPosture), [riskPosture, loading]);
   useEffect(() => apiRef.current?.setOnLight((light, fps) => setLightInfo({ light, fps })), [loading]);
   useEffect(() => apiRef.current?.setQuality(quality), [quality, loading]);
+  useEffect(() => apiRef.current?.setDesk(deskChoice === "on"), [deskChoice, loading]);
 
 
   return (
@@ -201,7 +206,7 @@ export function SeatScene({ matrix, cop, drive, seated, status, riskTime = "real
           className="pointer-events-auto flex items-center lg:hidden gap-2.5 rounded-xl border border-card-border bg-[rgba(14,16,18,0.78)] px-3.5 py-2.5 text-[13px] text-body"
         >
           <span className="size-2.5 rounded-full" style={{ background: status.color }} />
-          {status.caption} <b className="font-mono font-semibold text-heading">{status.code}</b>
+          {status.caption} {status.code ? <b className="font-mono font-semibold text-heading">{status.code}</b> : null}
           <strong className="text-[15px] text-heading">{status.name}</strong>
         </div>
         {/* 시점과 인체 표시는 아이콘 묶음 하나로 두고(이름은 툴팁), 부위 부담 보기만 글자 버튼으로 둔다 */}
@@ -564,6 +569,11 @@ function createScene(
     leg.rotation.y = a;
     solid(leg);
   }
+
+  // 책상: 아바타 앞(+z)에 놓는다. 상판이 유리라 좌판 압력 지도와 다리가 비쳐 보이고,
+  // 모니터는 카메라가 정면으로 올 때만 비친다(렌더 루프의 updateDesk)
+  const desk = buildDesk({ frame: alloyMat, dark: darkMetal, glow: glowMat });
+  scene.add(desk);
 
   // 좌판 압력 지도: Barnes 보간 격자를 캔버스 텍스처로 입힌다
   const kernel = makeBarnesKernel(rows, cols);
@@ -1071,6 +1081,7 @@ function createScene(
     copMarker.position.y = COP_Y - depthAt(copMarker.position.x, copMarker.position.z);
     stepRisk(now);
     controls.update();
+    if (desk.visible) updateDesk(desk, camera);
     renderer.render(scene, camera);
   });
 
@@ -1154,6 +1165,9 @@ function createScene(
       if (q !== "auto") autoLight = false;
       slowWindows = 0;
       applyQuality();
+    },
+    setDesk(on) {
+      desk.visible = on;
     },
     setOnLight(fn) {
       onLight = fn;

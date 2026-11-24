@@ -7,7 +7,8 @@ Order for each closed second:
 1. Session lifecycle from ``seated`` (start, end after the away timeout).
 2. While a calibration runs: feed it, store the Baseline when it is done. No posture or
    alert is judged during calibration.
-3. Otherwise, with an active Baseline: rules → 5-vote majority → deviation tracker.
+3. Otherwise, with an active Baseline: the active classifier (rules or a trained model,
+   posture/model.py) → 5-vote majority → deviation tracker.
    Without a Baseline nothing is judged (``posture`` and ``alert`` stay None).
 4. Store the second, episodes and alerts.
 
@@ -33,18 +34,28 @@ from posture_server.episodes.tracker import (
     EpisodeStarted,
     Event,
 )
-from posture_server.posture.rules import classify
+from posture_server.posture.model import (
+    RULES_ID,
+    Classifier,
+    Inference,
+    ModelInfo,
+    RulesClassifier,
+)
 from posture_server.posture.stabilizer import MajorityVote
 from posture_server.sensors.aggregate import SecondSummary
-from posture_server.sensors.layout import Grid
+from posture_server.sensors.layout import Grid, SensorLayout
 from posture_server.sessions.tracker import SessionEnded, SessionStarted, SessionTracker
 
 log = logging.getLogger(__name__)
+
+ACTIVE_MODEL_KEY = "active_model_id"  # app_setting: the classifier chosen last time
 
 
 class Repository(Protocol):
     def get_active_user_id(self) -> int: ...
     def set_active_user_id(self, user_id: int) -> None: ...
+    def get_setting(self, key: str) -> str | None: ...
+    def set_setting(self, key: str, value: str) -> None: ...
     def get_user(self, user_id: int) -> Any: ...
     def get_active_baseline(self, user_id: int) -> Baseline | None: ...
     def insert_baseline(self, b: Baseline, t_ms: int) -> Baseline: ...
@@ -79,6 +90,7 @@ class SecondResult:
     deviation_ms: int
     alert: tuple[bool, int | None, str | None] | None  # (active, since_ms, posture)
     calibration: CalibrationStatus | None
+    inference: Inference | None = None  # this second's raw decision, before the majority vote
 
 
 class SeatMonitor:
@@ -88,11 +100,20 @@ class SeatMonitor:
         seat: Grid,
         tracker: SessionTracker,
         on_change: Callable[[], None] | None = None,
+        layout: SensorLayout | None = None,
+        classifiers: dict[str, Classifier] | None = None,
     ) -> None:
         self.repo = repo
         self.seat = seat
+        self.layout = layout  # trained models need it for the feature row; the rules do not
+        self.classifiers: dict[str, Classifier] = {RULES_ID: RulesClassifier()}
+        if layout is not None:
+            self.classifiers.update(classifiers or {})
+        # Start with the classifier chosen last time, if it is still there.
+        saved = repo.get_setting(ACTIVE_MODEL_KEY)
+        self.model_id = saved if saved in self.classifiers else RULES_ID
         self.sessions = tracker
-        self.on_change = on_change  # hello changed: user, threshold, baseline
+        self.on_change = on_change  # hello changed: user, threshold, baseline, model
         self.session_id: int | None = None
         self.session_mode = "normal"
         self._seq = 0
@@ -149,9 +170,10 @@ class SeatMonitor:
             self._store_second(end_ms, s, None)
             return SecondResult(None, 0, None, None)
 
+        inference = None
         if s.seated:
-            prediction = classify(s, self.baseline)
-            confirmed = self.vote.push(prediction) if prediction is not None else None
+            inference = self._infer(s, self.baseline)
+            confirmed = self.vote.push(inference.prediction) if inference is not None else None
         else:
             self.vote.reset()
             confirmed = None
@@ -159,7 +181,14 @@ class SeatMonitor:
         self._apply(events)
         self._store_second(end_ms, s, confirmed)
         alert = (state.alert_active, state.alert_since_ms, state.alert_posture)
-        return SecondResult(confirmed, state.deviation_ms, alert, None)
+        return SecondResult(confirmed, state.deviation_ms, alert, None, inference)
+
+    def _infer(self, s: SecondSummary, baseline: Baseline) -> Inference | None:
+        try:
+            return self.classifiers[self.model_id].infer(s, baseline, self.layout)  # type: ignore[arg-type]
+        except Exception:  # noqa: BLE001 - a model error must never stop the live stream
+            log.exception("model %s failed on a second", self.model_id)
+            return None
 
     def _session_step(self, end_ms: int, s: SecondSummary) -> None:
         event = self.sessions.observe(end_ms, s.seated)
@@ -249,6 +278,28 @@ class SeatMonitor:
         self.user_id = user_id
         self.repo.set_active_user_id(user_id)
         self._load_user()
+        self._changed()
+
+    def models(self) -> list[ModelInfo]:
+        return [c.info for c in self.classifiers.values()]
+
+    def model(self) -> ModelInfo:
+        return self.classifiers[self.model_id].info
+
+    def set_model(self, model_id: str) -> None:
+        """Decide with another classifier from the next second on. The vote starts over so the
+        old model's decisions do not count; deviation time and alerts continue."""
+        if model_id not in self.classifiers:
+            raise MonitorError("model_not_found", f"모델 {model_id}가 없습니다")
+        if model_id == self.model_id:
+            return
+        self.model_id = model_id
+        self.vote.reset()
+        try:
+            self.repo.set_setting(ACTIVE_MODEL_KEY, model_id)
+        except Exception:  # noqa: BLE001 - the choice still applies until the server stops
+            log.exception("failed to remember model %s", model_id)
+        log.info("deciding with model %s", model_id)
         self._changed()
 
     def user_settings_changed(self, user_id: int) -> None:

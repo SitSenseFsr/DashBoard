@@ -25,11 +25,12 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | 인터페이스 | 쓰는 앱 | 명세 위치 |
 | --- | --- | --- |
 | REST API(OpenAPI) | `dashboard` | 코드에서 생성. `uv run posture-server openapi`가 `contracts/openapi.json`을 쓴다 |
-| WebSocket 실시간 스트림 | `dashboard` | `contracts/` |
+| WebSocket 실시간 스트림 | `dashboard` | [contracts/ws-live.md](contracts/ws-live.md) |
 | `collect` CLI. 자세 라벨을 붙여 특징 CSV와 manifest를 쓴다 | `posture-eval` | [contracts/training-data.md](contracts/training-data.md) |
-| `export-features` CLI. 원본 프레임과 54차원 특징을 내보낸다 | `posture-eval` | `contracts/` |
-| `replay` CLI. 저장된 세션을 다시 분석해 초 단위 판단과 알림을 내보낸다 | `posture-eval` | `contracts/` |
-| 모델 아티팩트 형식. 이 앱이 읽을 수 있는 형식을 정의한다 | `posture-eval`이 생성 | `contracts/` |
+| `import-raw` CLI. 측정 CSV(1초 중앙값)를 같은 학습 데이터 형식으로 바꾼다 | `posture-eval` | [contracts/measured-seconds.md](contracts/measured-seconds.md), [contracts/training-data.md](contracts/training-data.md) |
+| `export-features` CLI. 원본 프레임과 54차원 특징을 내보낸다. 아직 없다 | `posture-eval` | — |
+| `replay` CLI. 저장된 세션을 다시 분석해 초 단위 판단과 알림을 내보낸다. 아직 없다 | `posture-eval` | — |
+| 모델 아티팩트 형식. 이 앱이 읽을 수 있는 형식을 정의한다 | `posture-eval`이 생성 | [contracts/model-artifact.md](contracts/model-artifact.md) |
 
 이 앱이 쓰는 외부 인터페이스는 `seat-firmware`의 시리얼 프로토콜 하나다.
 
@@ -47,6 +48,7 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | `POST /api/calibrations`, `GET /api/calibrations/current`, `DELETE /api/calibrations/{id}` | 지금 앉은 사용자의 Calibration 시작, 상태, 취소. 진행 상황은 WS `calibration` 메시지로도 온다 |
 | `GET /api/users/{id}/baselines`, `GET /api/users/{id}/baselines/active`, `POST /api/baselines/{id}/activate` | Baseline 이력, 사용 중인 것, 이전 것 다시 쓰기 |
 | `GET /api/alerts?userId=&from=&to=` | 알림 이력 |
+| `GET /api/models`, `PUT /api/active-model` | 자세를 판단할 분류기 목록(규칙과 `--models-dir`의 학습 모델)과 바꾸기. 바꾸면 다수결을 다시 모으고 `hello`를 다시 보낸다 |
 | `POST /api/mock/stand`, `POST /api/mock/lean` | `--source mock`에서만. 합성 착석자를 일으키거나 한쪽으로 기울인다. 하드웨어 없이 Calibration과 알림을 시험할 때 쓴다. mock 소스에서 Calibration을 시작하면 그때부터 합성 착석자의 흔들림이 1/5로 줄어든다(기준 자세로 앉은 것처럼). 기울이기가 끝나면 이 자세로 돌아온다 |
 
 ## 폴더
@@ -63,10 +65,11 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 | `src/posture_server/sessions/` | 세션 수명주기(`tracker.py`)와 1초마다의 작업 순서(`monitor.py`: 세션, Calibration, 자세 판단, 알림, 저장) |
 | `src/posture_server/adapters/serial/` | 프레임 파싱과 검증, 재연결, 진동 명령 송신, 녹화 파일 재생 |
 | `src/posture_server/adapters/mock/` | 하드웨어 없이 쓰는 합성 프레임 생성기(`serve --source mock`) |
+| `src/posture_server/adapters/measured/` | 측정 CSV 읽기와 검증(`reader.py`), 그 파일을 20Hz 프레임으로 재생하는 소스(`replay.py`, `serve --source replay`) |
 | `src/posture_server/adapters/db/` | SQLite 스키마, 마이그레이션, 조회 |
 | `src/posture_server/adapters/http/` | REST 라우터, WebSocket, 요청과 응답 스키마 |
-| `src/posture_server/collect/` | `collect` 명령의 수집 절차(`protocol.py`), 진행(`runner.py`), CSV와 manifest 쓰기(`output.py`) |
-| `src/posture_server/cli/` | `serve`, `collect`, `replay`, `export-features`, `simulate` |
+| `src/posture_server/collect/` | `collect` 명령의 수집 절차(`protocol.py`), 진행(`runner.py`), CSV와 manifest 쓰기(`output.py`), 측정 CSV 변환(`raw_import.py`) |
+| `src/posture_server/cli/` | `serve`, `collect`, `import-raw`, `openapi`. `replay`, `export-features`, `simulate`는 아직 없다 |
 | `tests/` | 테스트 |
 
 도메인 폴더(`sensors/`부터 `sessions/`까지)는 FastAPI와 SQLite를 import하지 않는다. 외부 입력 검증은 `adapters/`에서만 한다.
@@ -79,6 +82,9 @@ PC에서 실행한다. `seat-firmware`가 올라간 ESP32는 USB 시리얼로 �
 uv sync                                    # 의존성 설치(.venv 생성)
 uv run posture-server serve --source mock  # 하드웨어 없이 합성 프레임으로 실행
 uv run posture-server serve                # ESP32 시리얼 포트 자동 탐지(USB 10C4:EA60)
+uv run posture-server serve --models-dir <모델 폴더>            # 학습 모델을 읽어 대시보드에서 고를 수 있게 한다
+uv run posture-server serve --source replay --replay-file <측정 CSV> --models-dir <모델 폴더>   # 측정 CSV 재생
+uv run posture-server import-raw <출력 폴더> <측정 CSV>...       # 측정 CSV를 posture-eval 학습 데이터로
 uv run pytest                              # 테스트
 uv run ruff check .                        # 린트
 ```
@@ -97,7 +103,11 @@ uv run ruff check .                        # 린트
 4. P1~P5가 이어진 시간을 센다. 사용자의 `thresholdSec`(기본 30초)에 닿으면 알림을 한 번 켠다. P0으로 돌아오거나 자리를 비우면 끈다(상세설계서 4.4).
 5. 같은 자세가 이어진 구간을 `posture_episode`에, 알림을 `alert_event`에 저장한다.
 
-이 규칙은 `posture-eval`의 학습 모델이 생기기 전까지 쓰는 임시 판단이다. 진동 알림은 펌웨어 명령 형식이 정해지지 않아 보내지 않는다. 알림 방식이 `vibration`이어도 대시보드에만 표시하고 로그를 남긴다.
+2번의 규칙 대신 학습 모델로 판단할 수 있다. `--models-dir`로 `posture-eval export`가 만든 폴더들을 읽고, 대시보드나 `PUT /api/active-model`로 고른다([contracts/model-artifact.md](contracts/model-artifact.md)). 3~5번은 어느 분류기든 같다. 그 1초의 판단과 자세별 확률은 `second.inference`로 나간다. 기본은 규칙이다.
+
+`--source replay`는 측정 CSV를 20Hz 프레임으로 재생한다. 참가자마다 기준 자세부터 자세 id 순서로, 구간마다 `--replay-hold`번(기본 2) 이어서 재생하고, 참가자 사이에 4초 동안 의자를 비운다. 참가자가 바뀌면 지금 프로필 이름을 그 참가자 ID로 바꾸고 그 참가자의 Baseline을 쓴다. 프로필을 고쳐 쓰므로 재생할 때는 항상 메모리 DB를 쓴다(`--db`를 무시한다). 그 1초의 참가자와 정답 자세는 `second.replay`로 나간다.
+
+규칙은 `posture-eval`의 학습 모델을 고르기 전까지 쓰는 임시 판단이다. 진동 알림은 펌웨어 명령 형식이 정해지지 않아 보내지 않는다. 알림 방식이 `vibration`이어도 대시보드에만 표시하고 로그를 남긴다.
 
 ## DB
 
@@ -108,7 +118,7 @@ uv run ruff check .                        # 린트
 | 테이블 | 언제 |
 | --- | --- |
 | `user` | 처음 실행할 때 `기본 사용자`(id 1) 하나를 만든다. 프로필은 REST로 추가한다 |
-| `app_setting` | 지금 앉은 사용자 id(`active_user_id`). 설계서에 없는 테이블이다 |
+| `app_setting` | 지금 앉은 사용자 id(`active_user_id`)와 고른 분류기 id(`active_model_id`). 설계서에 없는 테이블이다 |
 | `baseline` | Calibration이 끝날 때 새 행. 그 사용자의 다른 Baseline은 `is_active = 0`이 된다 |
 | `posture_episode` | 확정된 자세가 바뀔 때마다 한 구간. `change_type`은 지속 판단 시간 이상이면 `sustained`, 짧으면 `transient`, P0이면 `NULL` |
 | `alert_event` | 알림이 켜질 때 `raised`, 꺼질 때 `resolved`와 `resolved_at` |
@@ -126,7 +136,7 @@ uv run ruff check .                        # 린트
 - `baseline.sensor_mean`, `sensor_std`는 0~1 정규화 값의 JSON이다. 연결된 좌판 센서 16개만 담는다. 표본 표준편차가 아니라 설계서 3.3.2 식대로 1/N이다.
 - `sensor_layout`에 `channel` 열을 더했다.
 - `session.mode`는 `normal`(일반 측정)과 `calibration`을 쓴다. Calibration을 시작하거나 끝내면, 사용자를 바꾸면 열린 세션을 닫고 다음 착석에서 새 세션을 연다.
-- 위 표의 `simulate`는 당분간 `serve --source mock`이 대신한다. 녹화 파일 재생은 아직 없다.
+- 위 표의 `simulate`는 당분간 `serve --source mock`이 대신한다. 측정 CSV 재생은 `serve --source replay`다. 시리얼 녹화 파일 재생은 아직 없다.
 
 ## 열린 결정
 

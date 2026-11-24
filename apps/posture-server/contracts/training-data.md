@@ -1,6 +1,6 @@
 # 학습 데이터 형식
 
-`posture-server collect`가 만들고 `posture-eval`이 읽는 파일의 형식이다. `posture-eval/README.md`의 "입력 파일 형식"과 같은 것을 이 앱 쪽에서 정의한다.
+`posture-server collect`와 `posture-server import-raw`가 만들고 `posture-eval`이 읽는 파일의 형식이다. `posture-eval/README.md`의 "입력 파일 형식"과 같은 것을 이 앱 쪽에서 정의한다.
 
 ## 폴더 구성
 
@@ -45,3 +45,12 @@ sessions:
 ## mock 소스
 
 `--source mock`은 합성 데이터이므로 `manifest.mock.yaml`에만 쓴다. 학습에 쓰지 않는다. 형식과 `posture-eval`과의 연결을 확인하는 용도다.
+
+## 측정 CSV에서 만들기
+
+`posture-server import-raw <out> <csv>...`는 [measured-seconds.md](measured-seconds.md) 형식의 파일을 이 형식으로 바꾼다. 값은 실시간 서버와 같은 코드로 계산한다.
+
+- 구간(`trial_id`) 하나가 세션 하나가 된다. `session_id`의 회차는 그 참가자의 같은 자세가 파일에 나온 순서다.
+- Baseline은 Calibration 대신 첫 세션의 `upright` 구간으로 만든다(measured-seconds.md "Baseline").
+- `t_ms`는 실제 시각이 아니라 구간 안의 초 × 1000이다.
+- 증강으로 만든 참가자(`AUG-`로 시작)도 같은 manifest에 들어간다. `posture-eval`은 이 참가자를 학습에만 쓰고 시험 참가자로는 쓰지 않는다.

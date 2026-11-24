@@ -27,9 +27,31 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port-http", type=int, default=8000, help="HTTP port (default: 8000)")
     serve.add_argument(
         "--source",
-        choices=["serial", "mock"],
+        choices=["serial", "mock", "replay"],
         default="serial",
-        help="frame source: ESP32 over USB serial, or synthetic frames (default: serial)",
+        help="frame source: ESP32 over USB serial, synthetic frames, or a measured-seconds CSV "
+        "played back (default: serial)",
+    )
+    serve.add_argument(
+        "--replay-file", type=Path, help="measured-seconds CSV for --source replay"
+    )
+    serve.add_argument(
+        "--replay-participant",
+        action="append",
+        metavar="ID",
+        help="participant to play; repeat to play several in this order (default: all)",
+    )
+    serve.add_argument(
+        "--replay-hold", type=int, default=2, help="times each trial is played in a row"
+    )
+    serve.add_argument(
+        "--models-dir",
+        type=Path,
+        help="folder of model artifacts (posture-eval export); each subfolder becomes a "
+        "classifier the dashboard can switch to. Only use folders you made: loading runs code",
+    )
+    serve.add_argument(
+        "--model", help="classifier to start with: a subfolder of --models-dir (default: rules)"
     )
     serve.add_argument(
         "--serial-port",
@@ -68,6 +90,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     from posture_server.cli.collect import add_arguments
 
+    raw = sub.add_parser(
+        "import-raw", help="turn measured-seconds CSVs into training data for posture-eval"
+    )
+    raw.add_argument("out", type=Path, help="output folder (participant data: keep it out of git)")
+    raw.add_argument("csv", type=Path, nargs="+", help="measured-seconds CSV files")
+    raw.add_argument("--layout", type=Path, default=DEFAULT_LAYOUT_PATH)
+    raw.add_argument("--seated-total-min", type=float, default=0.6)
+
     collect = sub.add_parser(
         "collect", help="guide a subject through labelled data collection (stop serve first)"
     )
@@ -93,23 +123,64 @@ def serve(args: argparse.Namespace) -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
+    log = logging.getLogger(__name__)
     layout = load_layout(args.layout)
+    baselines = {}
     if args.source == "mock":
         from posture_server.adapters.mock.source import MockSource
 
         source = MockSource(layout.seat, CHANNEL_COUNT, seed=args.mock_seed)
+    elif args.source == "replay":
+        from posture_server.adapters.measured.reader import by_participant, read_measured
+        from posture_server.adapters.measured.replay import ReplaySource, playlist
+        from posture_server.collect.raw_import import baseline_of
+
+        trials = read_measured(args.replay_file, CHANNEL_COUNT)
+        source = ReplaySource(playlist(trials, args.replay_hold, args.replay_participant))
+        people = {seg.participant for seg in source.segments}
+        baselines = {
+            p: baseline_of(own, layout, args.seated_total_min)
+            for p, own in by_participant(trials).items()
+            if p in people
+        }
+        log.info("replaying %s: %s", args.replay_file, ", ".join(sorted(people)))
     else:
         from posture_server.adapters.serial.reader import SerialReader
 
         source = SerialReader(args.serial_port, CHANNEL_COUNT)
     from posture_server.adapters.db.store import Store
 
-    store = Store(":memory:" if args.no_db else args.db, layout)
-    logging.getLogger(__name__).info("storing to %s", "memory" if args.no_db else args.db)
-    app = create_app(source, layout, CHANNEL_COUNT, args.seated_total_min, store, args.away_timeout)
+    classifiers = {}
+    if args.models_dir is not None:
+        from posture_server.posture.model import load_models
+
+        classifiers = load_models(args.models_dir, layout)
+    # Replay renames the active profile and adds Baselines, so it never touches the database.
+    in_memory = args.no_db or args.source == "replay"
+    store = Store(":memory:" if in_memory else args.db, layout)
+    log.info("storing to %s", "memory" if in_memory else args.db)
+    app = create_app(
+        source, layout, CHANNEL_COUNT, args.seated_total_min, store, args.away_timeout, classifiers
+    )
+    if args.model is not None:
+        app.state.monitor.set_model(args.model)
+    if args.source == "replay":
+        from posture_server.adapters.measured.replay import seat_participants
+
+        seat_participants(source, app.state.hub, store, baselines)
     uvicorn.run(
         app, host=args.host, port=args.port_http, log_level=args.log_level, access_log=False
     )
+
+
+def import_raw(args: argparse.Namespace) -> None:
+    from posture_server.adapters.measured.reader import read_measured
+    from posture_server.collect.raw_import import import_trials
+
+    layout = load_layout(args.layout)
+    trials = [t for path in args.csv for t in read_measured(path, CHANNEL_COUNT)]
+    written = import_trials(trials, layout, args.out, args.seated_total_min)
+    print(f"{len({t.participant for t in trials})} participants, {written} sessions -> {args.out}")
 
 
 def write_openapi(out: Path) -> None:
@@ -140,7 +211,22 @@ def main(argv: list[str] | None = None) -> None:
             parser.error("--away-timeout must be > 0")
         if args.serial_port and args.source != "serial":
             parser.error("--serial-port only applies to --source serial")
-        serve(args)
+        if (args.source == "replay") != (args.replay_file is not None):
+            parser.error("--source replay and --replay-file go together")
+        if args.replay_hold < 1:
+            parser.error("--replay-hold must be >= 1")
+        if args.models_dir is not None and not args.models_dir.is_dir():
+            parser.error(f"--models-dir {args.models_dir} is not a folder")
+        try:
+            serve(args)
+        except (ValueError, OSError) as e:
+            raise SystemExit(f"error: {e}") from e
+        except Exception as e:
+            from posture_server.sessions.monitor import MonitorError
+
+            if isinstance(e, MonitorError):
+                raise SystemExit(f"error: {e.message}") from e
+            raise
     elif args.command == "collect":
         from posture_server.cli.collect import run
 
@@ -151,6 +237,11 @@ def main(argv: list[str] | None = None) -> None:
         if min(args.rounds, args.prep_sec, args.measure_sec, args.calibration_sec) < 1:
             parser.error("--rounds, --prep-sec, --measure-sec and --calibration-sec must be >= 1")
         run(args)
+    elif args.command == "import-raw":
+        try:
+            import_raw(args)
+        except (ValueError, OSError) as e:
+            raise SystemExit(f"error: {e}") from e
     elif args.command == "openapi":
         write_openapi(args.out)
 

@@ -7,7 +7,7 @@ import { apiBase, createApi, type Api } from "./client";
 
 /**
  * REST API 사용 가능 여부와 클라이언트. 데이터 출처가 브라우저 mock이면 서버가 없으므로 api는 null이다.
- * `hello`가 다시 오면(사용자·설정·Baseline 변경) `revision`이 바뀐다. 조회 훅은 이 값으로 다시 불러온다.
+ * `hello`가 다시 오면(사용자·설정·Baseline·모델 변경) `revision`이 바뀐다. 조회 훅은 이 값으로 다시 불러온다.
  */
 export function useApi(): { api: Api | null; revision: string; switchToServer: () => void } {
   const [settings, update] = useSettings();
@@ -16,7 +16,7 @@ export function useApi(): { api: Api | null; revision: string; switchToServer: (
     () => (settings.dataSource === "ws" ? createApi(apiBase(settings.wsUrl)) : null),
     [settings.dataSource, settings.wsUrl],
   );
-  const revision = `${connection}|${hello?.user?.id ?? ""}|${hello?.baseline?.id ?? ""}|${hello?.alert.thresholdMs ?? ""}|${hello?.alert.method ?? ""}|${hello?.user?.name ?? ""}`;
+  const revision = `${connection}|${hello?.user?.id ?? ""}|${hello?.baseline?.id ?? ""}|${hello?.alert.thresholdMs ?? ""}|${hello?.alert.method ?? ""}|${hello?.user?.name ?? ""}|${hello?.model?.id ?? ""}`;
   const switchToServer = useCallback(() => update("dataSource", "ws"), [update]);
   return { api, revision, switchToServer };
 }
