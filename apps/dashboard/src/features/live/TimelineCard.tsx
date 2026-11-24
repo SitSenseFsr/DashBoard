@@ -1,12 +1,20 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import type { MouseEvent } from "react";
-import { POSTURE_IDS, POSTURE_LABELS } from "@/api/live/types";
+import { createStoredChoice } from "@/lib/storedChoice";
+import { POSTURE_IDS } from "@/api/live/types";
 import type { PostureBucket } from "@/lib/accumulate";
 import { AWAY_COLOR, AWAY_LABEL, formatClock, POSTURE_COLORS } from "@/lib/posture";
+import { POSTURE_WORDS } from "@/lib/postureWords";
+import { HabitPrefsButton } from "./habit/HabitPrefsButton";
+import { SittingReport } from "./SittingReport";
 import { TIMELINE_WINDOW_MS, type TimelineEntry } from "./timelineStore";
 
 export const REPLAY_SPEEDS = [30, 60, 120] as const;
+
+/** 착석 습관 카드의 "자세히 보기" 펼침 상태. 기본은 접힘이고 브라우저에 저장한다 */
+const useHabitDetails = createStoredChoice<"open" | "closed">("sitsense.habitDetails", ["open", "closed"], "closed");
 
 /** 리플레이 상태. null이면 실시간 */
 export interface ReplayState {
@@ -35,8 +43,8 @@ function bucketColor(key: PostureBucket): string {
 
 function bucketLabel(key: PostureBucket): string {
   if (key === "away") return AWAY_LABEL;
-  if (key === "unclassified") return "분류 전";
-  return POSTURE_LABELS[key];
+  if (key === "unclassified") return "판단 전";
+  return POSTURE_WORDS[key].noun;
 }
 
 function formatDuration(sec: number): string {
@@ -46,7 +54,8 @@ function formatDuration(sec: number): string {
 }
 
 /**
- * 최근 60분 동안의 자세를 색 띠로 그리고, 알림이 나간 시점에 세로 표시를 한다.
+ * 최근 60분 착석 습관 카드. 위쪽은 착석 습관 리포트(SittingReport, #73)이고,
+ * 아래는 자세 흐름 띠(알림이 나간 시점에 세로 표시)와 착석 리플레이다.
  * 리플레이 중에는 재생 위치를 세로선으로 보이고, 띠를 누르면 그 시각으로 옮긴다.
  */
 export function TimelineCard({
@@ -58,6 +67,9 @@ export function TimelineCard({
   replay: ReplayState | null;
   controls: ReplayControls;
 }) {
+  const [detailsChoice, setDetails] = useHabitDetails();
+  // 리플레이 중에는 재생 막대가 안에 있으므로 늘 펼친다
+  const open = detailsChoice === "open" || replay !== null;
   const now = entries.length ? entries[entries.length - 1].t : 0;
   const start = now - TIMELINE_WINDOW_MS;
   const pct = (t: number) => ((t - start) / TIMELINE_WINDOW_MS) * 100;
@@ -66,21 +78,12 @@ export function TimelineCard({
   const segments: Array<{ key: PostureBucket; from: number; to: number }> = [];
   const alertMarks: number[] = [];
   let prevAlert = false;
-  let keep = 0;
-  let seated = 0;
-  let longest = { sec: 0, key: null as PostureBucket | null };
-  let run = { sec: 0, key: null as PostureBucket | null };
   for (const e of entries) {
     const last = segments[segments.length - 1];
     if (last && last.key === e.key && e.t - last.to <= 2000) last.to = e.t;
     else segments.push({ key: e.key, from: e.t - 1000, to: e.t });
     if (e.alert && !prevAlert) alertMarks.push(e.t);
     prevAlert = e.alert;
-    if (e.key !== "away") seated++;
-    if (e.key === "P0") keep++;
-    const deviating = e.key !== "away" && e.key !== "P0" && e.key !== "unclassified";
-    run = deviating ? { sec: run.key === e.key ? run.sec + 1 : 1, key: e.key } : { sec: 0, key: null };
-    if (run.sec > longest.sec) longest = { ...run };
   }
 
   return (
@@ -88,96 +91,95 @@ export function TimelineCard({
       aria-labelledby="h-timeline"
       className="flex flex-col gap-3.5 rounded-[18px] border border-card-border bg-surface p-5"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 id="h-timeline" className="text-[17px] font-semibold text-heading">
-            최근 60분 자세 기록
-          </h2>
-          <p className="text-[12px] text-muted">
-            세로 표시는 기준 자세 이탈로 알림이 나간 시점입니다. 이 브라우저가 연결된 동안의 기록입니다.
-          </p>
-        </div>
-        <dl className="flex flex-wrap gap-6">
-          <Stat label="기준 자세 유지" value={seated ? `${Math.round((keep / seated) * 100)}%` : "—"} />
-          <Stat label="이탈 알림" value={`${alertMarks.length}회`} />
-          <Stat
-            label="최장 이탈"
-            value={longest.key ? `${formatDuration(longest.sec)} ${longest.key}` : "—"}
-          />
-        </dl>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="h-timeline" className="text-[17px] font-semibold text-heading">
+          최근 1시간, 이렇게 앉았어요
+        </h2>
+        <HabitPrefsButton />
       </div>
 
-      <ReplayBar entries={entries} replay={replay} controls={controls} now={now} />
+      <SittingReport entries={entries} alerts={alertMarks.length} open={open} />
 
-      <div className="relative pt-3">
-        <div
-          className="relative h-8 cursor-pointer overflow-hidden rounded-[4px] bg-track"
-          onClick={(e: MouseEvent<HTMLDivElement>) => {
-            if (!entries.length) return;
-            const r = e.currentTarget.getBoundingClientRect();
-            const t = start + ((e.clientX - r.left) / r.width) * TIMELINE_WINDOW_MS;
-            controls.onSeek(Math.min(now, Math.max(entries[0].t, t)));
-          }}
-          title="누르면 그 시각부터 리플레이합니다"
-        >
-          {segments.map((s) => (
+      {open ? (
+        <>
+        <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2 border-t border-card-border pt-4">
+          <h3 className="text-[14px] font-semibold text-body">자세 흐름</h3>
+        </div>
+
+        <ReplayBar entries={entries} replay={replay} controls={controls} now={now} />
+
+        <div className="relative pt-3">
+          <div
+            className="relative h-8 cursor-pointer overflow-hidden rounded-[4px] bg-track"
+            onClick={(e: MouseEvent<HTMLDivElement>) => {
+              if (!entries.length) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              const t = start + ((e.clientX - r.left) / r.width) * TIMELINE_WINDOW_MS;
+              controls.onSeek(Math.min(now, Math.max(entries[0].t, t)));
+            }}
+            title="누르면 그 시각부터 리플레이합니다"
+          >
+            {segments.map((s) => (
+              <div
+                key={s.from}
+                className="absolute inset-y-0"
+                style={{
+                  left: `${Math.max(0, pct(s.from))}%`,
+                  width: `${Math.max(0.15, pct(s.to) - Math.max(0, pct(s.from)))}%`,
+                  background: bucketColor(s.key),
+                }}
+                title={`${bucketLabel(s.key)} · ${formatDuration(Math.round((s.to - s.from) / 1000))}`}
+              />
+            ))}
+          </div>
+          {replay ? (
             <div
-              key={s.from}
-              className="absolute inset-y-0"
-              style={{
-                left: `${Math.max(0, pct(s.from))}%`,
-                width: `${Math.max(0.15, pct(s.to) - Math.max(0, pct(s.from)))}%`,
-                background: bucketColor(s.key),
-              }}
-              title={`${bucketLabel(s.key)} · ${formatDuration(Math.round((s.to - s.from) / 1000))}`}
+              className="pointer-events-none absolute top-0 -ml-px h-[50px] w-0.5 rounded-[1px] bg-heading shadow-[0_0_0_2px_rgba(14,16,18,0.6)]"
+              style={{ left: `${pct(replay.t)}%` }}
+              aria-hidden
+            />
+          ) : null}
+          {alertMarks.map((t) => (
+            <div
+              key={t}
+              className="absolute top-0 -ml-px h-[50px] w-0.5 rounded-[1px] bg-warning"
+              style={{ left: `${pct(t)}%` }}
+              aria-hidden
             />
           ))}
         </div>
-        {replay ? (
-          <div
-            className="pointer-events-none absolute top-0 -ml-px h-[50px] w-0.5 rounded-[1px] bg-heading shadow-[0_0_0_2px_rgba(14,16,18,0.6)]"
-            style={{ left: `${pct(replay.t)}%` }}
-            aria-hidden
-          />
-        ) : null}
-        {alertMarks.map((t) => (
-          <div
-            key={t}
-            className="absolute top-0 -ml-px h-[50px] w-0.5 rounded-[1px] bg-warning"
-            style={{ left: `${pct(t)}%` }}
-            aria-hidden
-          />
-        ))}
-      </div>
-      <div className="flex justify-between font-mono text-[11px] text-muted">
-        {TICKS.map((t) => (
-          <span key={t}>{t}</span>
-        ))}
-      </div>
+        <div className="flex justify-between font-mono text-[11px] text-muted">
+          {TICKS.map((t) => (
+            <span key={t}>{t}</span>
+          ))}
+        </div>
 
-      <div className="flex flex-wrap gap-4 text-[12px] text-body">
-        {POSTURE_IDS.map((id) => (
-          <Key key={id} color={POSTURE_COLORS[id]}>
-            <b className="font-mono">{id}</b>
-            {POSTURE_LABELS[id]}
+        <div className="flex flex-wrap gap-4 text-[12px] text-body">
+          {POSTURE_IDS.map((id) => (
+            <Key key={id} color={POSTURE_COLORS[id]}>
+              {POSTURE_WORDS[id].noun}
+            </Key>
+          ))}
+          <Key color={UNCLASSIFIED_COLOR}>판단 전</Key>
+          <Key color={AWAY_COLOR}>{AWAY_LABEL}</Key>
+          <Key color="var(--color-warning)" bar>
+            자세 알림
           </Key>
-        ))}
-        <Key color={UNCLASSIFIED_COLOR}>분류 전</Key>
-        <Key color={AWAY_COLOR}>{AWAY_LABEL}</Key>
-        <Key color="var(--color-warning)" bar>
-          알림 발송
-        </Key>
-      </div>
-    </section>
-  );
-}
+        </div>
+        </>
+      ) : null}
 
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-[12px] text-muted">{label}</dt>
-      <dd className="font-mono text-[20px] font-semibold text-heading">{value}</dd>
-    </div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setDetails(open ? "closed" : "open")}
+        disabled={replay !== null}
+        className="flex h-11 items-center justify-center gap-1.5 rounded-[12px] bg-surface-2 text-[14px] font-medium text-body transition-colors hover:bg-chip hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading disabled:opacity-50"
+      >
+        {open ? "간단히 보기" : "자세히 보기"}
+        <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+    </section>
   );
 }
 

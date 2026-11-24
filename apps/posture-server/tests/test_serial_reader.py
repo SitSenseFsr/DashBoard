@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from posture_server.adapters.serial import reader as reader_module
 from posture_server.adapters.serial.reader import SerialReader
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX pty")
@@ -69,3 +70,42 @@ def test_reader_searches_when_port_missing():
         assert snap.port is None
     finally:
         reader.stop()
+
+
+def test_reader_reopens_a_silent_port(monkeypatch):
+    """The ESP32 stopped sending while the port stayed open; reopening brought frames back."""
+    monkeypatch.setattr(reader_module, "STALE_AFTER_S", 0.1)
+    monkeypatch.setattr(reader_module, "REOPEN_AFTER_S", 0.3)
+    master, slave = os.openpty()
+    opened = 0
+    real_open = SerialReader._open
+
+    def counting_open(self):
+        nonlocal opened
+        connection = real_open(self)
+        if connection is not None:
+            opened += 1
+        return connection
+
+    monkeypatch.setattr(SerialReader, "_open", counting_open)
+    received: list[tuple[int, ...]] = []
+    got = threading.Event()
+
+    def on_raw(raw):
+        received.append(raw)
+        got.set()
+
+    reader = SerialReader(port=os.ttyname(slave), channel_count=16)
+    reader.start(on_raw)
+    try:
+        deadline = time.monotonic() + 3
+        while opened < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert opened >= 2  # silent for longer than REOPEN_AFTER_S: opened again
+        os.write(master, line([7] * 16) + b"\r\n")
+        assert got.wait(3)
+        assert received[-1] == (7,) * 16
+    finally:
+        reader.stop()
+        os.close(master)
+        os.close(slave)

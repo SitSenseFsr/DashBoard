@@ -274,6 +274,18 @@ class Store:
                 (ACTIVE_USER_KEY, str(user_id)),
             )
 
+    def get_setting(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM app_setting WHERE key = ?", (key,)).fetchone()
+        return None if row is None else str(row[0])
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO app_setting (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )
+
     # baselines -------------------------------------------------------------------------
 
     def insert_baseline(self, b: Baseline, t_ms: int) -> Baseline:

@@ -38,7 +38,13 @@ def test_ws_live_hello_then_second():
         assert hello["frameHz"] == 20
         assert len(hello["layout"]["seat"]["sensors"]) == 16
         assert len(hello["layout"]["back"]["sensors"]) == 6
-        assert hello["seated"] == {"totalMin": 0.6}
+        assert hello["seated"] == {
+            "totalMin": 0.6,
+            "minChannels": 1,
+            "pressedShare": 0.25,
+            "enterSeconds": 2,
+            "leaveSeconds": 3,
+        }
         assert hello["alert"] == {"thresholdMs": 30000, "method": "dashboard"}
         assert hello["user"] == {"id": 1, "name": "기본 사용자"}
         assert hello["baseline"] is None

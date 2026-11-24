@@ -74,12 +74,12 @@
 
 | ID | 세부 기능 | 근거 | 담당 | 화면 | 인터페이스 | 상태 |
 | --- | --- | --- | --- | --- | --- | --- |
-| F5-1 | 자세 분류 모델을 학습하고 고른다(SVM, Random Forest) | 설계 4.2 | eval | — | 모델 아티팩트 형식 | 없음 |
-| F5-2 | 1초마다 자세를 추론한다 | 명세 기능 5-1~5-3, 설계 4.3.1 | 서버 | 실시간 | `WS second.posture.id` | 없음. 지금은 `null` |
-| F5-3 | 최근 5회 다수결로 결과를 안정화하고, 5회가 모이기 전에는 확정하지 않는다 | 설계 4.3.2 | 서버 | 실시간 | `WS second.posture` | 없음 |
-| F5-4 | 판단 확신도를 낸다 | 설계 5.1 PostureRecord.confidence | 서버 | 실시간 | `WS second.posture.confidence`(새 필드) | 없음 |
+| F5-1 | 자세 분류 모델을 학습하고 고른다(SVM, Random Forest) | 설계 4.2 | eval | — | [model-artifact.md](model-artifact.md) | 일부. `posture-eval run`, `export`로 5종을 비교하고 내보낸다. 측정 참가자가 1명뿐이다 |
+| F5-2 | 1초마다 자세를 추론한다 | 명세 기능 5-1~5-3, 설계 4.3.1 | 서버 | 실시간 | `WS second.posture.id`, `WS second.inference` | 있음. 기본은 임시 규칙, `--models-dir`의 학습 모델로 바꿀 수 있다 |
+| F5-3 | 최근 5회 다수결로 결과를 안정화하고, 5회가 모이기 전에는 확정하지 않는다 | 설계 4.3.2 | 서버 | 실시간 | `WS second.posture` | 있음 |
+| F5-4 | 판단 확신도를 낸다 | 설계 5.1 PostureRecord.confidence | 서버 | 실시간 | `WS second.inference.proba` | 일부. 학습 모델일 때 자세별 확률을 낸다. DB의 `confidence`는 아직 채우지 않는다 |
 | F5-5 | 자세 목록과 이름을 정한다 | 명세 기능 5-4, 설계 4.1 | 서버 | 전체 | [ws-live.md 자세 목록](ws-live.md#자세-목록) | 문서만 있음. 열린 결정 6 |
-| F5-6 | 판단 기준을 실측 결과에 맞게 바꿀 수 있다(모델 교체) | 명세 기능 5-5 | 서버 | — | `serve` 옵션 | 없음 |
+| F5-6 | 판단 기준을 실측 결과에 맞게 바꿀 수 있다(모델 교체) | 명세 기능 5-5 | 서버 | 실시간(지금 자세 카드) | `serve --models-dir`, `GET /api/models`, `PUT /api/active-model`, `WS hello.model` | 있음 |
 
 ## 기능 6. 자세 지속시간 측정
 
@@ -172,6 +172,8 @@
 | X-5 | 기간별 누적 압력 지도 | 서버 | 기록 | `GET /api/summary/pressure?from=&to=` | 없음 |
 | X-6 | 좌우 쏠림 리포트 | 서버 | 기록 | `GET /api/summary/daily`에 균형 통계를 더한다 | 없음 |
 | X-7 | 진동 테스트 버튼 | 서버 | 설정 | `POST /api/device/vibrate-test` | 없음. F8-3 이후 |
+| X-8 | 측정 CSV를 학습 데이터로 바꾸고, 대시보드로 재생해 정답과 판단을 견준다 | 서버 | 실시간 | `import-raw`, `serve --source replay`, `WS second.replay`, [measured-seconds.md](measured-seconds.md) | 있음 |
+| X-9 | 한 사람의 측정을 다른 몸무게의 합성 참가자로 늘린다(학습에만 쓴다) | eval | — | `posture-eval augment` | 있음. 몸무게와 센서값의 관계는 맞춰 본 적 없는 가정이다 |
 
 ## REST 초안 모음
 

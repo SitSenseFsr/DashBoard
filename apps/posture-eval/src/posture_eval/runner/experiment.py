@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
+from posture_eval.augment.weight import is_synthetic
 from posture_eval.data.dataset import Dataset, feature_columns
 from posture_eval.metrics.classification import evaluate
 from posture_eval.models.zoo import make_model
@@ -20,9 +21,20 @@ def _folds(dataset: Dataset, split: dict):
     subjects = dataset.frame["subject_id"].to_numpy()
     kind = split.get("type")
     if kind == "loso":
-        yield from leave_one_subject_out(subjects)
+        # A synthetic (augmented) subject is never the one held out: it only adds training rows.
+        measured = 0
+        for held_out, train, test in leave_one_subject_out(subjects):
+            if not is_synthetic(held_out):
+                measured += 1
+                yield held_out, train, test
+        if measured == 0:
+            raise ValueError("every subject is synthetic; nothing measured to test on")
     elif kind == "holdout":
-        train, test = holdout(subjects, split.get("test_subjects", []))
+        test_subjects = split.get("test_subjects", [])
+        synthetic = sorted(s for s in test_subjects if is_synthetic(s))
+        if synthetic:
+            raise ValueError(f"synthetic subjects cannot be test subjects: {synthetic}")
+        train, test = holdout(subjects, test_subjects)
         yield "holdout", train, test
     else:
         raise ValueError(f"unknown split type {kind!r}; use 'loso' or 'holdout'")

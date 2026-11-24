@@ -15,28 +15,46 @@ export const FRAME_SMOOTH_MS = 100;
 /** 이보다 오래된 프레임은 섞지 않는다(ms) */
 const WINDOW_MS = 400;
 /** 마지막 frame이 마지막 second보다 이만큼 넘게 오래되면 frame이 끊긴 것으로 본다(ms) */
-const STALE_MS = 1500;
+export const STALE_MS = 1500;
 /** 꺼져 있을 때 frame 구독을 거의 멈추는 갱신 간격(ms) */
-const IDLE_INTERVAL_MS = 60_000;
+export const IDLE_INTERVAL_MS = 60_000;
 const ADC_MAX = 4095;
+/** 눌렸다고 보는 원시값(서버 sensors/dropout.py LOADED_MIN과 같다) */
+const PRESSED_MIN = 50;
 
-/** 최근 프레임의 지수 가중 평균을 0~1로 바꾼 값(채널 순서). 프레임이 없으면 null */
-export function smoothFrames(frames: readonly FrameMessage[], tauMs = FRAME_SMOOTH_MS): number[] | null {
+/**
+ * 최근 프레임의 지수 가중 평균을 0~1로 바꾼 값(채널 순서). 프레임이 없으면 null.
+ * skipDropouts면 채널마다 0(접촉이 순간 끊긴 값)을 빼고 평균하고, 창 안에 눌린 값이 하나도 없으면 NaN이다.
+ */
+export function smoothFrames(
+  frames: readonly FrameMessage[],
+  tauMs = FRAME_SMOOTH_MS,
+  skipDropouts = false,
+): number[] | null {
   const last = frames.at(-1);
   if (!last || last.raw.length === 0) return null;
-  const sum = new Array<number>(last.raw.length).fill(0);
-  let weight = 0;
+  const n = last.raw.length;
+  const sum = new Array<number>(n).fill(0);
+  const weight = new Array<number>(n).fill(0);
+  let any = false;
   for (let i = frames.length - 1; i >= 0; i--) {
     const f = frames[i];
     const age = last.t - f.t;
     if (age > WINDOW_MS) break;
-    if (age < 0 || f.raw.length !== sum.length) continue;
+    if (age < 0 || f.raw.length !== n) continue;
     const w = Math.exp(-age / tauMs);
-    weight += w;
-    for (let k = 0; k < sum.length; k++) sum[k] += w * f.raw[k];
+    any = true;
+    for (let k = 0; k < n; k++) {
+      if (skipDropouts && f.raw[k] <= PRESSED_MIN) continue;
+      sum[k] += w * f.raw[k];
+      weight[k] += w;
+    }
   }
-  if (weight <= 0) return null;
-  return sum.map((v) => Math.min(1, Math.max(0, v / weight / ADC_MAX)));
+  if (!any) return null;
+  return sum.map((v, k) => {
+    if (weight[k] <= 0) return skipDropouts ? Number.NaN : 0;
+    return Math.min(1, Math.max(0, v / weight[k] / ADC_MAX));
+  });
 }
 
 /**
