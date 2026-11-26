@@ -1,0 +1,244 @@
+{
+ "date": "2026-11-24",
+ "subjects": [
+  "U03",
+  "U04",
+  "U05",
+  "U06",
+  "U07",
+  "U08",
+  "U09",
+  "U10"
+ ],
+ "classes": [
+  "P0",
+  "P1",
+  "P2",
+  "P3",
+  "P4",
+  "XR",
+  "XL"
+ ],
+ "protocol": {
+  "postures": 7,
+  "secondsPerPosture": 10,
+  "windowSeconds": 0.5,
+  "inputConfig": "C"
+ },
+ "settings": [
+  {
+   "model": "random_forest",
+   "augment": false,
+   "accuracy": [
+    0.7437
+   ],
+   "macroF1": [
+    0.6962
+   ]
+  },
+  {
+   "model": "random_forest",
+   "augment": true,
+   "accuracy": [
+    0.7607,
+    0.7571,
+    0.7625
+   ],
+   "macroF1": [
+    0.7051,
+    0.701,
+    0.7055
+   ]
+  },
+  {
+   "model": "logistic_regression",
+   "augment": true,
+   "accuracy": [
+    0.6509
+   ],
+   "macroF1": [
+    0.5637
+   ]
+  },
+  {
+   "model": "knn",
+   "augment": true,
+   "accuracy": [
+    0.6607
+   ],
+   "macroF1": [
+    0.6198
+   ]
+  }
+ ],
+ "recall": {
+  "noAugment": {
+   "P0": 0.8875,
+   "P1": 0.4313,
+   "P2": 0.4875,
+   "P3": 0.75,
+   "P4": 0.9062,
+   "XR": 0.875,
+   "XL": 0.8688
+  },
+  "augment": {
+   "P0": 0.925,
+   "P1": 0.5312,
+   "P2": 0.6562,
+   "P3": 0.7562,
+   "P4": 0.9313,
+   "XR": 0.7875,
+   "XL": 0.7375
+  }
+ },
+ "perSubject": [
+  {
+   "id": "U03",
+   "noAugment": 0.8357,
+   "augment": 0.7643
+  },
+  {
+   "id": "U04",
+   "noAugment": 0.85,
+   "augment": 0.7857
+  },
+  {
+   "id": "U05",
+   "noAugment": 0.7,
+   "augment": 0.8286
+  },
+  {
+   "id": "U06",
+   "noAugment": 0.9786,
+   "augment": 0.8571
+  },
+  {
+   "id": "U07",
+   "noAugment": 0.5143,
+   "augment": 0.5714
+  },
+  {
+   "id": "U08",
+   "noAugment": 0.5429,
+   "augment": 0.6643
+  },
+  {
+   "id": "U09",
+   "noAugment": 0.5286,
+   "augment": 0.6286
+  },
+  {
+   "id": "U10",
+   "noAugment": 1.0,
+   "augment": 0.9857
+  }
+ ],
+ "confusion": [
+  [
+   148,
+   5,
+   2,
+   0,
+   5,
+   0,
+   0
+  ],
+  [
+   59,
+   85,
+   10,
+   0,
+   0,
+   6,
+   0
+  ],
+  [
+   15,
+   0,
+   105,
+   5,
+   35,
+   0,
+   0
+  ],
+  [
+   0,
+   21,
+   18,
+   121,
+   0,
+   0,
+   0
+  ],
+  [
+   0,
+   1,
+   0,
+   0,
+   149,
+   0,
+   10
+  ],
+  [
+   5,
+   3,
+   12,
+   14,
+   0,
+   126,
+   0
+  ],
+  [
+   0,
+   20,
+   0,
+   0,
+   22,
+   0,
+   118
+  ]
+ ],
+ "transfer": {
+  "trainedOn": [
+   "U03",
+   "U04",
+   "U05"
+  ],
+  "testedOn": [
+   "U06",
+   "U07",
+   "U08",
+   "U09",
+   "U10"
+  ],
+  "fewerPeople": 0.63,
+  "allPeople": 0.7414,
+  "perSubject": [
+   {
+    "id": "U06",
+    "fewerPeople": 0.7643,
+    "allPeople": 0.8571
+   },
+   {
+    "id": "U07",
+    "fewerPeople": 0.4143,
+    "allPeople": 0.5714
+   },
+   {
+    "id": "U08",
+    "fewerPeople": 0.4643,
+    "allPeople": 0.6643
+   },
+   {
+    "id": "U09",
+    "fewerPeople": 0.5071,
+    "allPeople": 0.6286
+   },
+   {
+    "id": "U10",
+    "fewerPeople": 1.0,
+    "allPeople": 0.9857
+   }
+  ]
+ }
+}

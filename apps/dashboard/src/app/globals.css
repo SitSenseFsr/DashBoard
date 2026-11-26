@@ -45,6 +45,10 @@
   --color-posture-p3: #c98500;
   --color-posture-p4: #d55181;
   --color-posture-p5: #9085e9;
+  /* 다리 꼬기(13개 센서 분류 모델의 XR/XL). 실시간 화면은 다리 꼬기를 색 없이 글로만 보인다.
+     XL은 P5와 같은 보라다. 13개 센서 모델에는 P5가 없다 */
+  --color-posture-xr: #2aa5ba;
+  --color-posture-xl: #9085e9;
   --color-posture-away: #3a3f45;
 
   --radius-card: 18px;
