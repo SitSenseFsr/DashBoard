@@ -6,6 +6,7 @@ import pytest
 from posture_eval.runner.cli import main
 from posture_eval.seat13 import (
     CHANNELS,
+    CLASS_ORDER,
     CLASSES,
     MIRROR,
     Seat13Augment,
@@ -18,6 +19,7 @@ from posture_eval.seat13 import (
     samples,
     window_features,
 )
+from posture_eval.seat13_report import build_report
 
 
 def fake_recording(seed: int) -> dict[str, np.ndarray]:
@@ -134,3 +136,71 @@ def test_live_classifier_takes_a_reference_then_classifies():
     assert [o[0] for o in shown if isinstance(o, tuple)][-1] == "P4"
     assert "자리 비움" in clf.on_seated(False)
     assert clf.ref is None
+
+
+def fold(held_out, model, accuracy, wrong=None):
+    """2 windows per posture, all right except ``wrong`` = (truth, prediction) for one window."""
+    cm = (np.eye(7, dtype=int) * 2).tolist()
+    if wrong:
+        t, p = (CLASS_ORDER.index(c) for c in wrong)
+        cm[t][t] -= 1
+        cm[t][p] += 1
+    return {"held_out": held_out, "model": model, "accuracy": accuracy, "macro_f1": accuracy,
+            "confusion_matrix": cm}
+
+
+def run(augment_seed, folds):
+    return {"classes": CLASS_ORDER, "input_config": "C",
+            "augment": None if augment_seed is None else {"seed": augment_seed}, "folds": folds}
+
+
+def test_report_aggregates_runs_for_the_dashboard():
+    noaug = run(None, [fold("S1", "random_forest", 0.5, ("P1", "P0")),
+                       fold("S2", "random_forest", 1.0)])
+    seed0 = run(0, [fold("S1", "random_forest", 0.6, ("XL", "P4")), fold("S1", "knn", 0.2),
+                    fold("S2", "random_forest", 0.8), fold("S2", "knn", 0.4)])
+    seed1 = run(1, [fold("S1", "random_forest", 0.7), fold("S2", "random_forest", 0.9)])
+    rep = build_report(noaug, [seed0, seed1], {"S2": 0.25}, ["S1"], "2026-11-24")
+
+    assert rep["subjects"] == ["S1", "S2"]
+    assert rep["protocol"]["secondsPerPosture"] == 1  # 2 windows of 0.5 s
+    assert rep["settings"] == [
+        {"model": "random_forest", "augment": False, "accuracy": [0.75], "macroF1": [0.75]},
+        {"model": "random_forest", "augment": True, "accuracy": [0.7, 0.8], "macroF1": [0.7, 0.8]},
+        {"model": "knn", "augment": True, "accuracy": [0.3], "macroF1": [0.3]},
+    ]
+    # recall from the random forest confusion summed over people; augment = the first seed
+    assert rep["recall"]["noAugment"]["P1"] == 0.75 and rep["recall"]["noAugment"]["XL"] == 1.0
+    assert rep["recall"]["augment"]["P1"] == 1.0 and rep["recall"]["augment"]["XL"] == 0.75
+    assert rep["confusion"][CLASS_ORDER.index("XL")] == [0, 0, 0, 0, 1, 0, 3]
+    assert rep["perSubject"] == [{"id": "S1", "noAugment": 0.5, "augment": 0.6},
+                                 {"id": "S2", "noAugment": 1.0, "augment": 0.8}]
+    assert rep["transfer"] == {
+        "trainedOn": ["S1"], "testedOn": ["S2"], "fewerPeople": 0.25, "allPeople": 0.8,
+        "perSubject": [{"id": "S2", "fewerPeople": 0.25, "allPeople": 0.8}],
+    }
+
+
+def test_cli_seat13_report_tests_unseen_people_and_writes_no_paths(tmp_path):
+    from posture_eval.seat13 import fit_all, save_model
+
+    recs = {}
+    for sid, seed in [("S1", 1), ("S2", 2)]:
+        recs[sid] = tmp_path / f"real-name-{sid}.jsonl"
+        write_jsonl(recs[sid], fake_recording(seed))
+    est, n = fit_all({"S1": fake_recording(1)}, "random_forest", Seat13Augment(copies=1), "C")
+    save_model(est, tmp_path / "m.joblib", model="random_forest", input_config="C",
+               n_subjects=1, n_train=n, augment=None)
+    noaug = run(None, [fold("S1", "random_forest", 0.5), fold("S2", "random_forest", 1.0)])
+    aug = run(0, [fold("S1", "random_forest", 0.6), fold("S2", "random_forest", 0.8)])
+    for name, payload in [("noaug.json", noaug), ("aug.json", aug)]:
+        (tmp_path / name).write_text(json.dumps(payload))
+    out = tmp_path / "report.json"
+    main(["seat13-report", "--noaug", str(tmp_path / "noaug.json"),
+          "--aug", str(tmp_path / "aug.json"), "--transfer-model", str(tmp_path / "m.joblib"),
+          "--trained-on", "S1", "--rec", f"S1={recs['S1']}", "--rec", f"S2={recs['S2']}",
+          "--date", "2026-11-24", "--out", str(out)])
+    text = out.read_text(encoding="utf-8")
+    t = json.loads(text)["transfer"]
+    assert t["testedOn"] == ["S2"] and t["fewerPeople"] > 0.9
+    assert str(tmp_path) not in text and "real-name" not in text

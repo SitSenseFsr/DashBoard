@@ -1,6 +1,7 @@
 """``posture-eval`` command line: ``run`` a protocol, ``export`` a model artifact, ``augment``
 a measured-seconds CSV into body-weight variants, ``seat13`` a leave-one-subject-out test on
-13-sensor ws-live recordings with training-set augmentation."""
+13-sensor ws-live recordings with training-set augmentation, ``seat13-report`` the dashboard's
+summary JSON of those results."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from posture_eval.seat13 import (
     read_recording,
     save_model,
 )
+from posture_eval.seat13_report import build_report, transfer_accuracy
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -94,18 +96,70 @@ def build_parser() -> argparse.ArgumentParser:
         "--save", type=Path,
         help="then train the first model on everyone and save it (joblib) for live use",
     )
+
+    report = sub.add_parser(
+        "seat13-report",
+        help="one JSON of seat13 results for the dashboard (anonymous IDs and aggregates only)",
+    )
+    report.add_argument("--noaug", type=Path, required=True, help="seat13 --no-augment --out JSON")
+    report.add_argument(
+        "--aug", type=Path, nargs="+", required=True,
+        help="seat13 --out JSONs, one per augment seed; the first gives the per-posture, "
+        "per-person and confusion detail",
+    )
+    report.add_argument(
+        "--transfer-model", type=Path, required=True,
+        help="seat13 --save model trained on fewer people, tested on the --rec people it never saw",
+    )
+    report.add_argument(
+        "--trained-on", required=True, help="comma-separated IDs the transfer model was trained on"
+    )
+    report.add_argument(
+        "--rec", action="append", required=True, metavar="ID=PATH",
+        help="recordings as for seat13; the IDs outside --trained-on are tested",
+    )
+    report.add_argument("--date", required=True, help="recording date, e.g. 2026-11-24")
+    report.add_argument("--out", type=Path, required=True)
     return parser
 
 
-def run_seat13(args: argparse.Namespace) -> None:
-    recordings = {}
-    for item in args.rec:
+def parse_recs(items: list[str]) -> dict[str, Path]:
+    out: dict[str, Path] = {}
+    for item in items:
         sid, sep, path = item.partition("=")
         if not sep or not sid or not path:
             raise ValueError(f"--rec needs ID=PATH, got {item!r}")
-        if sid in recordings:
+        if sid in out:
             raise ValueError(f"subject {sid!r} given twice")
-        recordings[sid] = read_recording(Path(path))
+        out[sid] = Path(path)
+    return out
+
+
+def run_seat13_report(args: argparse.Namespace) -> None:
+    import joblib
+
+    trained_on = args.trained_on.split(",")
+    tested = {s: p for s, p in parse_recs(args.rec).items() if s not in trained_on}
+    if not tested:
+        raise ValueError("no --rec outside --trained-on to test the transfer model on")
+    transfer = transfer_accuracy(
+        joblib.load(args.transfer_model), {s: read_recording(p) for s, p in tested.items()}
+    )
+    runs = [json.loads(p.read_text(encoding="utf-8")) for p in [args.noaug, *args.aug]]
+    report = build_report(runs[0], runs[1:], transfer, trained_on, args.date)
+    for s in report["settings"]:
+        acc = " / ".join(f"{a:.3f}" for a in s["accuracy"])
+        print(f"{s['model']:<22}{'augment' if s['augment'] else 'no augment':<12}{acc}")
+    t = report["transfer"]
+    print(f"transfer on {','.join(t['testedOn'])}: "
+          f"{t['fewerPeople']:.3f} -> {t['allPeople']:.3f}")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"saved: {args.out}")
+
+
+def run_seat13(args: argparse.Namespace) -> None:
+    recordings = {s: read_recording(p) for s, p in parse_recs(args.rec).items()}
     if len(recordings) < 2:
         raise ValueError("seat13 needs at least 2 subjects")
     models = list(MODELS) if args.models == "all" else args.models.split(",")
@@ -158,6 +212,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.command == "seat13":
             run_seat13(args)
+            return
+        if args.command == "seat13-report":
+            run_seat13_report(args)
             return
         dataset = load_dataset(args.manifest)
         if args.command == "run":

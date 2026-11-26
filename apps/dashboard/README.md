@@ -1,9 +1,10 @@
 # dashboard
 
-Next.js 웹 대시보드. 화면은 세 개다. 디자인 시안은 #29에 있다. 기록 화면은 아직 없다(#35).
+Next.js 웹 대시보드. 화면은 네 개다. 디자인 시안은 #29에 있다. 기록 화면은 아직 없다(#35).
 
 - `/` 실시간: 왼쪽 3D 착석 뷰(의자, 자세에 따라 움직이는 아바타, 좌판 압력 지도), 오른쪽 현재 자세·균형·압력 분포 패널과 접이식 개발자 도구, 아래 최근 60분 착석 습관(이어 앉은 시간, 일어난 횟수, 자세 흐름, 리플레이)
 - `/calibration` 기준 자세: 앉는 방법 4단계 안내와 지금 앉은 사람의 개인 Baseline 측정(30초 × 3회). 등받이 센서가 없는 동안 안내는 등받이에 기대지 않고 허리를 세워 앉는 자세를 기준으로 한다. 이 화면에는 압력 지도, 기준의 균형 숫자, 이전 기준 목록을 두지 않는다. 기준이 있으면 언제 잰 것인지만 한 문장으로 알린다(이전 기준으로 되돌리기는 REST `POST /api/baselines/{id}/activate`에 남아 있다)
+- `/model` 분류 모델: 13개 센서 방석 자세 분류 실험 결과. 아래 "분류 모델 화면" 절
 - `/settings` 설정: 프로필(사용자) 관리, 알림 시간·방식, 최근 알림
 - `/sensors` 센서 원시값(개발자용, 메뉴에 없고 개발자 도구에서 들어간다): 좌판 FSR 16개의 `frame.raw`(ADC 0~4095)를 좌판 배치(4×4, 위가 앞)대로 채널마다 보인다. 지금 값, 5초 추세선, 초기화한 뒤의 최솟값·최댓값, 5초 표준편차(흔들림)와 함께 포화(4095), 0 끊김(다른 센서 절반 이상이 눌렸는데 이 센서만 0), 튐(한 프레임 사이 500 넘게 변함), 서버가 본 접촉 불량(`second.missing`)을 표시한다. 위쪽 줄은 지금 값이 실제 ESP32(`hello.source = serial`)인지, 서버 샘플이나 브라우저 샘플인지 알린다(`src/features/sensors/SensorsPage.tsx`)
 
@@ -32,9 +33,10 @@ API 타입은 `posture-server`의 OpenAPI에서 생성해 `src/api/generated/`�
 
 | 경로 | 내용 |
 | --- | --- |
-| `src/app/` | 라우트. `/` 실시간, `/calibration` 기준 자세, `/settings` 설정, `/sensors` 센서 원시값(개발자용) |
+| `src/app/` | 라우트. `/` 실시간, `/calibration` 기준 자세, `/model` 분류 모델, `/settings` 설정, `/sensors` 센서 원시값(개발자용) |
 | `src/features/shell/` | 공통 헤더(`AppHeader`), 프로필 메뉴(`ProfileMenu`), 알림 배너(`AlertToast`), 카드·버튼 |
 | `src/features/calibration/`, `src/features/settings/` | 기준 자세 화면, 설정 화면 |
+| `src/features/model/` | 분류 모델 화면. `seat13Eval.json`(posture-eval이 만든 결과)과 그 타입·자세 이름·색 표(`seat13Eval.ts`) |
 | `src/features/live/` | 실시간 화면. `scene/`은 three.js 3D 착석 뷰(`SeatScene.tsx`)와 아바타 자세 정의(`poses.ts`), 손 자리에서 팔 각도를 구하는 `armIk.ts`, 자세 전환 중 움직임 `avatarMotion.ts`, 손 뚫림 보정 `handContact.ts`, `PosturePanel.tsx`·`SidePanels.tsx`는 오른쪽 패널, `DevToolsPanel.tsx`는 시연·시험용 조작을 모은 접이식 카드, `frameView.ts`는 20Hz frame을 표시용 값으로 바꾸는 훅, `TimelineCard.tsx`·`SittingReport.tsx`는 최근 60분 착석 습관 카드다. 등받이는 펌웨어 연결 전이라 화면에서 뺐다 |
 | `src/api/generated/` | OpenAPI에서 생성한 타입(`schema.ts`). 손으로 고치지 않는다 |
 | `src/api/rest/` | REST 클라이언트(`createApi`)와 조회 훅(`useApi`, `useQuery`). 주소는 WebSocket 주소에서 만든다 |
@@ -62,6 +64,20 @@ npm run gen:api      # ../posture-server/contracts/openapi.json → src/api/gene
 ### 데이터 출처
 
 기본값은 브라우저 안 mock 생성기다. `posture-server` 없이 실시간 화면을 확인할 수 있다. 프로필, 기준 자세, 설정, 알림은 서버가 저장하고 판단하므로 서버에 붙어야 쓸 수 있다. mock일 때 이 화면들은 "서버에 연결" 버튼을 보인다. 실제 서버에 붙이려면 브라우저 localStorage의 `sitsense.dataSource`를 `ws`로 바꾼다. 주소는 `sitsense.wsUrl`(기본 `ws://127.0.0.1:8000/ws/live`)이다. 빌드 기본값은 환경 변수 `NEXT_PUBLIC_DATA_SOURCE`(`mock` 또는 `ws`)와 `NEXT_PUBLIC_WS_URL`로 바꾼다. 코드에서는 `src/lib/settings.ts`의 `useSettings()`로 읽고 바꾼다.
+
+## 분류 모델 화면
+
+`/model`은 13개 센서 방석으로 자세 7개(P0~P4, 오른다리·왼다리 꼬기 XR/XL)를 맞히는 모델의 실험 결과를 처음 보는 사람도 읽게 보인다. 처음 보는 사람 정확도, 학습한 사람 수에 따른 차이, 자세별·사람별 정확도, 혼동행렬, 모델 비교, 시험 방법이다.
+
+서버에 묻지 않는다. `src/features/model/seat13Eval.json`을 빌드에 넣어 그린다. 이 파일은 posture-eval의 `seat13-report`가 만들고 익명 ID와 집계값만 들어 있다. 집계는 모두 그쪽에서 하고 이 화면은 그리기만 한다. 실험을 다시 돌리면 `apps/posture-eval`에서 파일을 다시 만든다.
+
+```sh
+uv run posture-eval seat13-report --noaug runs/seat13-8p-noaug.json \
+  --aug runs/seat13-8p-aug.json runs/seat13-8p-s1.json runs/seat13-8p-s2.json \
+  --transfer-model runs/seat13-rf-3p.joblib --trained-on U03,U04,U05 \
+  --rec U03=<녹화.jsonl> ... --rec U10=<녹화.jsonl> \
+  --date 2026-11-24 --out ../dashboard/src/features/model/seat13Eval.json
+```
 
 ## 디자인 토큰
 

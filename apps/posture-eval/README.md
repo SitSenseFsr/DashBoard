@@ -19,6 +19,7 @@
 
 ## 공개 인터페이스
 
+- 대시보드 결과 파일. `seat13-report`가 쓰는 JSON(`dashboard/src/features/model/seat13Eval.json`). 대시보드 분류 모델 화면이 읽는다. 아래 "대시보드 결과 파일" 절.
 - 모델 아티팩트. `artifacts/`에 모델과 메타데이터를 둔다. 메타데이터에는 입력 구성, 특징 스키마 버전, scikit-learn 버전, 클래스 목록이 들어간다. 형식은 `posture-server/contracts/`의 명세를 따른다.
 
 이 앱이 쓰는 외부 인터페이스는 `posture-server`의 `collect`, `import-raw` CLI가 쓰는 학습 데이터 파일(`posture-server/contracts/training-data.md`)과 측정 CSV 형식(`posture-server/contracts/measured-seconds.md`)이다. `export-features`와 `replay` CLI는 아직 없다.
@@ -34,6 +35,7 @@
 | `src/posture_eval/models/` | 비교할 분류 모델 정의 |
 | `src/posture_eval/augment/` | 측정 CSV의 몸무게 증강 |
 | `src/posture_eval/seat13.py` | 13개 배치 좌판 녹화 읽기, 학습용 증강, 참가자별 시험 |
+| `src/posture_eval/seat13_report.py` | `seat13` 결과를 대시보드용 JSON 하나로 모으기(`seat13-report`) |
 | `src/posture_eval/metrics/` | 평가 지표 |
 | `src/posture_eval/runner/` | 실험 실행, 모델 아티팩트 저장, CLI |
 | `artifacts/` | 선정한 모델과 메타데이터 |
@@ -167,6 +169,22 @@ uv run seat13-live runs/seat13-rf.joblib          # posture-server /ws/live (기
 - 누가 앉으면(`second.seated`) 1초 뒤부터 3초 동안을 그 사람의 바른 자세 기준으로 잡는다. 학습 데이터와 같은 방식이라, **앉고 처음 4초는 바르게 앉아 있어야 한다.** 기준을 다시 잡으려면 일어났다가 다시 앉는다.
 - 그다음 0.5초마다 자세를 판단하고, 최근 3개(1.5초)의 확률 평균이 가장 높은 자세를 보인다. 자세가 바뀔 때 새 줄로 쓴다.
 - 대시보드나 서버 판단(`inference`)에는 아직 연결하지 않았다. 서버 적용은 #125.
+
+### 대시보드 결과 파일(`seat13-report`)
+
+`seat13 --out` 결과와 적은 사람으로 학습해 저장한 모델(`--save`)을 읽어, 대시보드 분류 모델 화면(`/model`)이 그리는 JSON 하나를 쓴다. 집계는 여기서 다 하고 대시보드는 그리기만 한다.
+
+```bash
+uv run posture-eval seat13-report --noaug runs/seat13-8p-noaug.json \
+  --aug runs/seat13-8p-aug.json runs/seat13-8p-s1.json runs/seat13-8p-s2.json \
+  --transfer-model runs/seat13-rf-3p.joblib --trained-on U03,U04,U05 \
+  --rec U03=<녹화.jsonl> ... --rec U10=<녹화.jsonl> \
+  --date 2026-11-24 --out ../dashboard/src/features/model/seat13Eval.json
+```
+
+- `--aug`는 증강 seed마다 하나. 정확도는 seed마다 따로 싣고, 자세별 재현율·사람별 정확도·혼동행렬은 첫 파일의 Random Forest로 낸다(8명 합).
+- `--transfer-model`은 `--trained-on` 사람들로만 학습한 모델이다. `--rec` 중 그 밖의 사람을 실제 녹화로 시험하고, 같은 사람의 8명 시험(첫 `--aug`) 정확도와 나란히 싣는다.
+- 출력에는 익명 ID와 집계값만 들어가고 녹화 경로는 들어가지 않는다. 그래서 이 파일은 커밋한다.
 
 ### 2026-11-24 결과: 처음 3명(자세 7개 × 10초)
 
