@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { rotateSeat180 } from "@/api/live/seatWiring";
+import { mirrorBack, rotateSeat180 } from "@/api/live/seatWiring";
 import type { CenterOfPressure, SensorGrid } from "@/api/live/types";
-import { barnesGrid, type Cell, cellsKey, gridCells, makeBarnesKernel } from "@/lib/barnes";
+import { barnesGrid, type Cell, cellsKey, gridCells, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor, heatTextColor } from "@/lib/heatColor";
 import { cn } from "../ui/cn";
 
@@ -69,6 +69,24 @@ function InterpolatedCanvas({ matrix, cells, label }: { matrix: number[][]; cell
       aria-label={label}
       className="absolute inset-0 size-full rounded-[12px]"
     />
+  );
+}
+
+/** 보간 지도 위에 센서가 있는 자리를 작은 고리로 찍는다(보간에 쓴 좌표와 같은 자리) */
+function SensorMarks({ rows, cols, cells }: { rows: number; cols: number; cells: readonly Cell[] }) {
+  const xs = sensorAxis(cols);
+  const ys = sensorAxis(rows);
+  return (
+    <>
+      {cells.map(([r, c]) => (
+        <span
+          key={`${r}.${c}`}
+          aria-hidden
+          className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/80 bg-black/25"
+          style={{ left: `${xs[c] * 100}%`, top: `${ys[r] * 100}%` }}
+        />
+      ))}
+    </>
   );
 }
 
@@ -143,7 +161,10 @@ export function SeatHeatmap({ grid: seatGrid, norm, median, mode, cop: seatCop, 
             })}
           </div>
         ) : (
-          <InterpolatedCanvas matrix={matrix} cells={cells} label="좌판 압력, 위에서 본 모습" />
+          <>
+            <InterpolatedCanvas matrix={matrix} cells={cells} label={`좌판 압력, 위에서 본 모습. 고리는 센서 ${cells.length}개의 자리`} />
+            <SensorMarks rows={grid.rows} cols={grid.cols} cells={cells} />
+          </>
         )}
         {copLeft !== null && copTop !== null ? (
           <span
@@ -155,6 +176,42 @@ export function SeatHeatmap({ grid: seatGrid, norm, median, mode, cop: seatCop, 
       </div>
       <EdgeLabel className="col-start-3 row-start-2">{labels.right}</EdgeLabel>
       <EdgeLabel className="col-start-2 row-start-3 justify-self-center">{labels.bottom}</EdgeLabel>
+    </div>
+  );
+}
+
+/** 등판에 값이 들어오는 센서가 하나라도 있는가(채널이 정해진 센서) */
+export function hasBackValues(grid: SensorGrid): boolean {
+  return grid.sensors.some((s) => s.channel !== null);
+}
+
+/**
+ * 등판 히트맵. 위가 어깨 쪽, 왼쪽이 앉은 사람의 왼쪽이다. fromFront면 좌판과 같이 의자 정면에서 본 모습으로
+ * 좌우를 뒤집는다. 채널이 정해진 센서만 보간에 쓰고, 하나도 없으면 아무것도 그리지 않는다.
+ */
+export function BackHeatmap({ grid: backGrid, norm, fromFront = false, className }: {
+  /** hello.layout.back */
+  grid: SensorGrid;
+  /** 0~1, 채널 순서(좌판과 같은 배열) */
+  norm: readonly number[] | null;
+  fromFront?: boolean;
+  className?: string;
+}) {
+  const grid = useMemo(() => (fromFront ? mirrorBack(backGrid) : backGrid), [fromFront, backGrid]);
+  const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
+  const cells = useMemo(() => gridCells({ ...grid, sensors: grid.sensors.filter((s) => s.channel !== null) }), [grid]);
+  if (!cells.length) return null;
+  const sides = fromFront ? { left: "우", right: "좌" } : { left: "좌", right: "우" };
+  return (
+    <div className={cn("grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto] items-center gap-2", className)}>
+      <EdgeLabel className="col-start-2 justify-self-center">어깨</EdgeLabel>
+      <EdgeLabel className="col-start-1 row-start-2">{sides.left}</EdgeLabel>
+      <div className="relative col-start-2 row-start-2 aspect-square w-full">
+        <InterpolatedCanvas matrix={matrix} cells={cells} label={`등판 압력, 고리는 센서 ${cells.length}개의 자리`} />
+        <SensorMarks rows={grid.rows} cols={grid.cols} cells={cells} />
+      </div>
+      <EdgeLabel className="col-start-3 row-start-2">{sides.right}</EdgeLabel>
+      <EdgeLabel className="col-start-2 row-start-3 justify-self-center">허리</EdgeLabel>
     </div>
   );
 }

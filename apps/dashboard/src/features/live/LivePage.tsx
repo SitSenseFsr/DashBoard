@@ -108,6 +108,7 @@ function LiveSeatScene({
 function LivePressureMap({
   frames,
   grid,
+  back,
   lastSecondT,
   seated,
   norm,
@@ -116,6 +117,7 @@ function LivePressureMap({
 }: {
   frames: boolean;
   grid: SensorGrid;
+  back: SensorGrid;
   lastSecondT: number | null;
   seated: boolean;
   norm: readonly number[] | null;
@@ -128,9 +130,9 @@ function LivePressureMap({
     [frameNorm, seated, grid],
   );
   return frameNorm ? (
-    <PressureMapPanel grid={grid} norm={frameNorm} cop={frameCop} fromFront={fromFront} />
+    <PressureMapPanel grid={grid} back={back} norm={frameNorm} cop={frameCop} fromFront={fromFront} />
   ) : (
-    <PressureMapPanel grid={grid} norm={norm} cop={cop} fromFront={fromFront} />
+    <PressureMapPanel grid={grid} back={back} norm={norm} cop={cop} fromFront={fromFront} />
   );
 }
 
@@ -453,6 +455,7 @@ export function LivePage() {
           <LivePressureMap
             frames={frameDisplay}
             grid={grid}
+            back={backGrid}
             lastSecondT={lastSecond?.t ?? null}
             seated={view.seated}
             norm={view.norm}
