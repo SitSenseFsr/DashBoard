@@ -10,7 +10,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import type { CenterOfPressure, PostureId } from "@/api/live/types";
 import type { PostureWeights } from "@/lib/postureBlend";
 import { allCells, barnesGrid, type Cell, cellsKey, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
-import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
+import { HEAT_GRADIENT_CSS, heatColor, heatRgb } from "@/lib/heatColor";
 import {
   attachAnatomy,
   computeRisk,
@@ -76,12 +76,24 @@ const DENT_RIM = 0.022;
 const DENT_SEG = 64;
 /** 압력 지도 캔버스에서 테두리(쿠션 색)로 남길 폭(픽셀). 둥글게 내려가는 폭과 같다 */
 const RIM_PX = Math.round((DENT_RIM * HEAT_PX) / HEAT_W);
+/** 등판 센서 패드 한 변(미터)과, 이 값(0~1)보다 크면 눌린 것으로 보고 압력 색을 입히는 기준 */
+const BACK_PAD = 0.075;
+const BACK_PRESSED = 0.012;
+
+/** 등판 센서. row 0 = 위, col 0 = 앉은 사람의 왼쪽. value는 0~1, 채널이 정해지지 않은 자리는 null */
+export interface BackPads {
+  rows: number;
+  cols: number;
+  pads: readonly { row: number; col: number; value: number | null }[];
+}
 
 export interface SeatSceneProps {
   /** 좌판 격자(4×4 또는 13개 배치의 5×5), matrix[row][col]. row 0 = 앞, col 0 = 앉은 사람의 왼쪽. 값 0~1 */
   matrix: number[][];
   /** 센서가 있는 칸. 없으면 모든 칸에 센서가 있다고 본다(4×4) */
   cells?: readonly Cell[];
+  /** 등받이에 붙인 센서. 없으면 등받이에 아무것도 그리지 않는다 */
+  back?: BackPads | null;
   cop: CenterOfPressure | null;
   /** 아바타를 움직이는 방법: 자세 하나로 전환하거나(pose), 자세별 가중치로 섞는다(blend) */
   drive: AvatarDrive;
@@ -110,6 +122,7 @@ export type AvatarDrive = { kind: "pose"; id: PostureId } | { kind: "blend"; wei
 
 interface SceneApi {
   setTarget: (values: number[]) => void;
+  setBack: (values: readonly (number | null)[]) => void;
   setCop: (cop: CenterOfPressure | null) => void;
   setDrive: (drive: AvatarDrive) => void;
   setLegCross: (cross: number) => void;
@@ -128,11 +141,11 @@ interface SceneApi {
 }
 
 /**
- * 3D 착석 뷰. 의자 좌판에 Barnes 보간 압력 지도를 입히고, 아바타(Xbot)를 움직인다.
+ * 3D 착석 뷰. 의자 좌판에 Barnes 보간 압력 지도를 입히고, 등받이에는 등판 센서 패드를 붙이고, 아바타(Xbot)를 움직인다.
  * 아바타는 자세 하나로 전환(pose)하거나, 압력에서 나눈 자세별 가중치로 섞어(blend) 연속으로 움직인다.
  * 드래그로 회전, 스크롤로 확대한다. 디자인 시안은 이슈 #29에 있다.
  */
-export function SeatScene({ matrix, cells, cop, drive, legCross = 0, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
+export function SeatScene({ matrix, cells, back = null, cop, drive, legCross = 0, seated, status, riskTime = "real", onRisk }: SeatSceneProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<SceneApi | null>(null);
   const [loading, setLoading] = useState<"loading" | "ready" | "error">("loading");
@@ -155,11 +168,14 @@ export function SeatScene({ matrix, cells, cop, drive, legCross = 0, seated, sta
   const cols = matrix[0]?.length ?? 0;
   const sensorCells = useMemo(() => cells ?? allCells(rows, cols), [cells, rows, cols]);
   const cellKey = cellsKey(sensorCells);
+  // 등판 패드는 자리와 배선 여부가 바뀔 때만 다시 만든다. 값은 setBack으로 넘긴다
+  const backKey = back ? `${back.rows}x${back.cols}:${back.pads.map((p) => `${p.row},${p.col},${p.value === null ? "-" : "+"}`).join(";")}` : "";
+  const backValues = useMemo(() => back?.pads.map((p) => p.value) ?? [], [back]);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host || !rows || !cols) return;
-    const api = createScene(host, rows, cols, sensorCells, setLoading);
+    const api = createScene(host, rows, cols, sensorCells, back, setLoading);
     apiRef.current = api;
     return () => {
       api.dispose();
@@ -167,9 +183,10 @@ export function SeatScene({ matrix, cells, cop, drive, legCross = 0, seated, sta
     };
     // 칸 목록은 cellKey로 비교한다. 배치가 바뀔 때만 장면을 다시 만든다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, cols, cellKey]);
+  }, [rows, cols, cellKey, backKey]);
 
   useEffect(() => apiRef.current?.setTarget(flat), [flat]);
+  useEffect(() => apiRef.current?.setBack(backValues), [backValues, backKey]);
   useEffect(() => apiRef.current?.setCop(cop), [cop]);
   useEffect(() => apiRef.current?.setDrive(drive), [drive, loading]);
   useEffect(() => apiRef.current?.setLegCross(legCross), [legCross, loading]);
@@ -401,6 +418,7 @@ function createScene(
   rows: number,
   cols: number,
   cells: readonly Cell[],
+  backSpec: BackPads | null,
   onLoad: (s: "loading" | "ready" | "error") => void,
 ): SceneApi {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -530,6 +548,49 @@ function createScene(
   const back = solid(new THREE.Mesh(backGeo, [moldMat, moldMat, moldMat, moldMat, shellMat, moldMat]));
   back.position.set(0, BACK.y, BACK.z);
   back.rotation.x = BACK.tilt;
+
+  // 등판 센서: 등받이 앞면의 휜 모양을 따라 붙인 패드. 눌리면 압력 색으로 빛나고, 채널이 정해지지 않은 자리는 흐리게 둔다.
+  // 앉은 사람의 왼쪽이 +x, 위가 +y다(등받이 지역 좌표). 패드는 등받이의 자식이라 기울기를 따라간다
+  const padGeo = new RoundedBoxGeometry(BACK_PAD, BACK_PAD, 0.004, 2, 0.002);
+  const PAD_IDLE = new THREE.Color(0x56606c);
+  const backPads = (backSpec?.pads ?? []).map((p) => {
+    const fx = backSpec!.cols > 1 ? p.col / (backSpec!.cols - 1) : 0.5;
+    const fy = backSpec!.rows > 1 ? p.row / (backSpec!.rows - 1) : 0.5;
+    const x = (0.5 - fx) * 0.52 * BACK.w;
+    const y = (0.5 - fy) * 0.5 * BACK.h;
+    const wired = p.value !== null;
+    const mat = new THREE.MeshStandardMaterial({
+      color: PAD_IDLE,
+      emissive: 0x000000,
+      emissiveIntensity: 0.55,
+      roughness: 0.55,
+      transparent: !wired,
+      opacity: wired ? 1 : 0.35,
+    });
+    const pad = new THREE.Mesh(padGeo, mat);
+    // 등받이 앞면: 양옆이 앞으로 감싸고(0.5x²) 허리 자리가 볼록하다(위 backGeo와 같은 식)
+    const lumbar = 0.01 * Math.exp(-(((y + BACK.h * 0.18) / 0.07) ** 2));
+    pad.position.set(x, y, BACK.t / 2 + 0.5 * x * x + lumbar + 0.003);
+    pad.rotation.y = -Math.atan(x);
+    pad.receiveShadow = true;
+    back.add(pad);
+    return { mat, wired };
+  });
+  const backShown = backPads.map(() => 0);
+  let backTarget = backShown.slice();
+  const paintBack = () => {
+    backPads.forEach(({ mat, wired }, i) => {
+      const v = backShown[i];
+      if (wired && v > BACK_PRESSED) {
+        const [r, g, b] = heatRgb(v);
+        mat.color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+        mat.emissive.copy(mat.color);
+      } else {
+        mat.color.copy(PAD_IDLE);
+        mat.emissive.setRGB(0, 0, 0);
+      }
+    });
+  };
 
   const tube = (pts: number[][], r: number, mat: THREE.Material) => {
     const curve = new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(...q)));
@@ -1109,6 +1170,15 @@ function createScene(
       drawHeat();
       shapeCushion();
     }
+    let backMoved = false;
+    for (let i = 0; i < backShown.length; i++) {
+      const d = backTarget[i] - backShown[i];
+      if (Math.abs(d) > 0.002) {
+        backShown[i] += d * 0.12;
+        backMoved = true;
+      }
+    }
+    if (backMoved) paintBack();
     copMarker.position.lerp(copTarget, reduceMotion ? 1 : 0.15);
     copMarker.position.y = COP_Y - depthAt(copMarker.position.x, copMarker.position.z);
     stepRisk(now);
@@ -1121,6 +1191,12 @@ function createScene(
     setTarget(values) {
       target = values.slice(0, rows * cols).map((v) => (Number.isFinite(v) ? v : 0));
       while (target.length < rows * cols) target.push(0);
+    },
+    setBack(values) {
+      backTarget = backShown.map((_, i) => {
+        const v = values[i];
+        return typeof v === "number" && Number.isFinite(v) ? v : 0;
+      });
     },
     setCop(c) {
       copMarker.visible = c !== null;

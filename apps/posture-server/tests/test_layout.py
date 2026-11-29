@@ -103,3 +103,8 @@ def test_seat13_layout_matches_the_drawing():
     assert sorted(seat.right_channels()) == [3, 8, 9, 11, 12]
     assert sorted(seat.front_channels()) == [4, 6, 7, 11, 12]
     assert sorted(seat.back_channels()) == [0, 1, 3, 5, 8]
+    # four back FSRs on a 2x2 grid (2026-11-29); their channels are not confirmed yet
+    back = layout.back
+    assert (back.rows, back.cols) == (2, 2)
+    assert {(s.row, s.col) for s in back.sensors} == {(0, 0), (0, 1), (1, 0), (1, 1)}
+    assert back.connected() == ()

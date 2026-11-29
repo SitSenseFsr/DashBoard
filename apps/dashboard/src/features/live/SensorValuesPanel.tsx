@@ -3,18 +3,18 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveFrames, useLiveSeconds } from "@/api/live";
-import type { SeatedRule } from "@/api/live/types";
+import type { SeatedRule, SensorGrid } from "@/api/live/types";
 import { heatColor, heatTextColor } from "@/lib/heatColor";
 import { setSetting } from "@/lib/settings";
 import { sensorOrigin } from "@/features/sensors/origin";
-import { usesSerialSeatWiring } from "@/api/live/seatWiring";
+import { mirrorBack, usesSerialSeatWiring } from "@/api/live/seatWiring";
 
 const ADC_MAX = 4095;
 /** 눌렸다고 보는 값(ws-live.md second.missing 판정과 같은 기준) */
 const PRESSED = 50;
 
 /**
- * 실시간 화면의 "센서 값" 카드: ESP32가 보낸 좌판 FSR의 ADC 원시값(0~4095)을
+ * 실시간 화면의 "센서 값" 카드: ESP32가 보낸 FSR의 ADC 원시값(0~4095)을 등판(2×2)과
  * 좌판 배치(4×4 또는 13개, 실제 방석이면 의자 정면에서 본 모습)대로 숫자로 보인다. 칸 색은 값의 세기, 빨간 테두리는 4095 포화,
  * 주황 테두리는 서버가 이번 1초를 접촉 불량으로 본 채널이다. 자세한 점검은 /sensors에서 한다.
  */
@@ -22,17 +22,15 @@ export function SensorValuesPanel() {
   const seconds = useLiveSeconds();
   // 숫자를 읽을 수 있게 5Hz로만 다시 그린다
   const { lastFrame } = useLiveFrames(200);
-  const grid = (seconds.hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  const layout = seconds.hello?.layout ?? DEFAULT_SENSOR_LAYOUT;
+  const grid = layout.seat;
   // 실제 방석 배치는 의자 정면에서 본 모습이라 위가 뒤다(seatWiring.ts)
   const fromFront = usesSerialSeatWiring(seconds.hello);
+  // 등판도 좌판과 같은 쪽에서 본다: 정면 모습이면 왼쪽이 앉은 사람의 오른쪽이다
+  const back = fromFront ? mirrorBack(layout.back) : layout.back;
   const origin = sensorOrigin(seconds);
   const raw = lastFrame?.raw ?? null;
   const missing = new Set(seconds.lastSecond?.missing ?? []);
-  const cells = Array.from({ length: grid.rows * grid.cols }, (_, i) => {
-    const r = Math.floor(i / grid.cols);
-    const c = i % grid.cols;
-    return grid.sensors.find((s) => s.row === r && s.col === c) ?? null;
-  });
 
   return (
     <section aria-label="센서 값" className="flex flex-col gap-3 rounded-[18px] border border-card-border bg-surface px-5 py-[18px]">
@@ -52,37 +50,20 @@ export function SensorValuesPanel() {
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-1">
-        <span className="text-center text-[11px] text-muted">{fromFront ? "뒤" : "앞"}</span>
-        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}>
-          {cells.map((s, i) => {
-            // 센서가 없는 칸(13개 배치의 빈자리)은 비워 두고, 배선이 안 된 센서 자리만 점선으로 보인다
-            if (!s) return <div key={`empty-${i}`} className="h-[52px]" aria-hidden />;
-            if (s.channel === null) {
-              return <div key={s.id} className="h-[52px] rounded-[8px] border border-dashed border-card-border" />;
-            }
-            const v = raw?.[s.channel] ?? null;
-            const pressed = v !== null && v > PRESSED;
-            const norm = (v ?? 0) / ADC_MAX;
-            const border =
-              v !== null && v >= ADC_MAX ? "var(--color-danger)" : missing.has(s.channel) ? "var(--color-warning)" : "transparent";
-            return (
-              <div
-                key={s.id}
-                title={`C${s.channel} (${s.id}) · ${v ?? "값 없음"}`}
-                className="flex h-[52px] flex-col items-center justify-center rounded-[8px] border-2 bg-track"
-                style={{
-                  borderColor: border,
-                  background: pressed ? heatColor(norm) : undefined,
-                  color: pressed ? heatTextColor(norm) : "var(--color-body)",
-                }}
-              >
-                <span className="text-[10px] leading-3 opacity-75">C{s.channel}</span>
-                <b className="font-mono text-[15px] font-semibold leading-5 tabular-nums">{v ?? "—"}</b>
-              </div>
-            );
-          })}
+      {back.sensors.length ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-[11px] text-muted">등판 · 위가 어깨 쪽</span>
+          {/* 좌판 칸과 같은 크기가 되게 폭을 좁혀 가운데에 둔다 */}
+          <div className="mx-auto" style={{ width: `${Math.min(1, back.cols / grid.cols) * 100}%` }}>
+            <SensorCells grid={back} raw={raw} missing={missing} />
+          </div>
         </div>
+      ) : null}
+
+      <div className="flex flex-col gap-1">
+        {back.sensors.length ? <span className="text-[11px] text-muted">좌판</span> : null}
+        <span className="text-center text-[11px] text-muted">{fromFront ? "뒤" : "앞"}</span>
+        <SensorCells grid={grid} raw={raw} missing={missing} />
         <span className="text-center text-[11px] text-muted">{fromFront ? "앞" : "뒤"}</span>
       </div>
 
@@ -106,6 +87,58 @@ export function SensorValuesPanel() {
         </button>
       ) : null}
     </section>
+  );
+}
+
+/** 격자 하나(좌판 또는 등판)를 배치대로 그린다. 칸마다 채널 이름과 ADC 원시값 */
+function SensorCells({ grid, raw, missing }: {
+  grid: SensorGrid;
+  raw: readonly number[] | null;
+  missing: ReadonlySet<number>;
+}) {
+  const cells = Array.from({ length: grid.rows * grid.cols }, (_, i) => {
+    const r = Math.floor(i / grid.cols);
+    const c = i % grid.cols;
+    return grid.sensors.find((s) => s.row === r && s.col === c) ?? null;
+  });
+  return (
+    <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}>
+      {cells.map((s, i) => {
+        // 센서가 없는 칸(13개 배치의 빈자리)은 비워 두고, 배선이 안 된 센서 자리만 점선으로 보인다
+        if (!s) return <div key={`empty-${i}`} className="h-[52px]" aria-hidden />;
+        if (s.channel === null) {
+          return (
+            <div
+              key={s.id}
+              title={`${s.id} · 채널 미정`}
+              className="flex h-[52px] items-center justify-center rounded-[8px] border border-dashed border-card-border text-[10px] text-muted"
+            >
+              {s.id}
+            </div>
+          );
+        }
+        const v = raw?.[s.channel] ?? null;
+        const pressed = v !== null && v > PRESSED;
+        const norm = (v ?? 0) / ADC_MAX;
+        const border =
+          v !== null && v >= ADC_MAX ? "var(--color-danger)" : missing.has(s.channel) ? "var(--color-warning)" : "transparent";
+        return (
+          <div
+            key={s.id}
+            title={`C${s.channel} (${s.id}) · ${v ?? "값 없음"}`}
+            className="flex h-[52px] flex-col items-center justify-center rounded-[8px] border-2 bg-track"
+            style={{
+              borderColor: border,
+              background: pressed ? heatColor(norm) : undefined,
+              color: pressed ? heatTextColor(norm) : "var(--color-body)",
+            }}
+          >
+            <span className="text-[10px] leading-3 opacity-75">C{s.channel}</span>
+            <b className="font-mono text-[15px] font-semibold leading-5 tabular-nums">{v ?? "—"}</b>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

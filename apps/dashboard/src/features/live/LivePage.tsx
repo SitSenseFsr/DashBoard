@@ -21,7 +21,7 @@ import { ModelPicker, modelLabel } from "./ModelPicker";
 import { PosturePanel } from "./PosturePanel";
 import { useReplayScore } from "./replayScore";
 import { followsPosture, useAvatarSource } from "./scene/quality";
-import { type AvatarDrive, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
+import { type AvatarDrive, type BackPads, type RiskSnapshot, SeatScene } from "./scene/SeatScene";
 import { BalancePanel, PressureMapPanel } from "./SidePanels";
 import { type ReplayControls, type ReplayState, TimelineCard } from "./TimelineCard";
 import { entryAt, useRecentTimeline } from "./timelineStore";
@@ -50,16 +50,31 @@ function baselineRowMajor(grid: SensorGrid, mean: Record<string, number>): numbe
   return out;
 }
 
+/** 등판 격자와 채널 순서 값(0~1)으로 3D 등받이에 붙일 패드를 만든다. 등판 센서가 없는 배치면 null */
+function backPads(back: SensorGrid, norm: readonly number[] | null): BackPads | null {
+  if (!back.sensors.length) return null;
+  return {
+    rows: back.rows,
+    cols: back.cols,
+    pads: back.sensors.map((s) => ({ row: s.row, col: s.col, value: s.channel === null ? null : (norm?.[s.channel] ?? 0) })),
+  };
+}
+
 /** 실시간 모드에서 frame이 있으면 3D 뷰의 좌판 지도·압력 중심·아바타를 20Hz frame으로 그린다(#36). 판단은 그대로 second다 */
 function LiveSeatScene({
   frames,
   grid,
+  backGrid,
+  backNorm,
   lastSecondT,
   motion,
   ...props
-}: ComponentProps<typeof SeatScene> & {
+}: Omit<ComponentProps<typeof SeatScene>, "back"> & {
   frames: boolean;
   grid: SensorGrid;
+  /** 등판 격자와, frame이 없을 때 쓸 채널 순서 값(1초 집계 또는 리플레이) */
+  backGrid: SensorGrid;
+  backNorm: readonly number[] | null;
   lastSecondT: number | null;
   /** 아바타는 앉은 직후의 압력을 기준으로 한 변화량을 키워서 움직인다(포화된 방석, avatarSignal.ts). 지금 자세 카드도 같은 값을 쓴다 */
   motion: AvatarMotion | null;
@@ -70,6 +85,7 @@ function LiveSeatScene({
     const matrix = toMatrix(grid, norm);
     return { matrix, cop: props.seated ? pressureStats(matrix.flat(), grid.rows, grid.cols).cop : null };
   }, [norm, grid, props.seated]);
+  const back = useMemo(() => backPads(backGrid, norm ?? backNorm), [backGrid, norm, backNorm]);
   const drive = useMemo<AvatarDrive>(
     () => (motion && props.drive.kind === "blend" ? { kind: "blend", weights: motion.weights } : props.drive),
     [motion, props.drive],
@@ -80,6 +96,7 @@ function LiveSeatScene({
     <SeatScene
       {...props}
       matrix={fromFrames?.matrix ?? props.matrix}
+      back={back}
       cop={fromFrames ? fromFrames.cop : props.cop}
       drive={drive}
       legCross={legCross}
@@ -124,6 +141,8 @@ export function LivePage() {
   // 실제 방석의 배선 배치는 의자 정면에서 본 모습이다. 아바타·무게중심·균형·3D 좌판은 앉은 사람 기준
   // (row 0 = 앞, col 0 = 왼쪽)이어야 하므로 180도 돌린 격자를 쓰고, 압력 분포는 다시 정면 모습으로 그린다
   const shownGrid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
+  // 등판은 좌판과 달리 배선 배치를 돌리지 않는다: 서버 배치가 이미 앉은 사람 기준(row 0 = 위, col 0 = 왼쪽)이다
+  const backGrid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).back;
   const grid = useMemo(() => (rewired ? rotateSeat180(shownGrid) : shownGrid), [rewired, shownGrid]);
   // 센서가 있는 칸과, 그 위치에 맞춘 자세별 예시값(4×4 전체면 원래 예시값 그대로)
   const cells = useMemo(() => gridCells(grid), [grid]);
@@ -397,6 +416,8 @@ export function LivePage() {
             <LiveSeatScene
               frames={frameDisplay}
               grid={grid}
+              backGrid={backGrid}
+              backNorm={view.norm}
               lastSecondT={lastSecond?.t ?? null}
               motion={motion}
               matrix={view.matrix}
