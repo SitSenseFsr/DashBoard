@@ -6,9 +6,16 @@ SitSense 스마트 의자 프로젝트의 모노레포다. 의자 좌판과 등�
 
 ## 영상으로 보기
 
-<img src="assets/fsr-sensor-test.gif" width="280" alt="브레드보드에 연결한 FSR 센서를 손가락으로 누르자 노트북 터미널의 측정값이 바뀌는 모습">
-
-FSR 압력센서 하나를 브레드보드에 연결해 처음 시험한 영상이다(2026-11-03). 센서를 손가락으로 누르면 노트북 터미널에 찍히는 측정값이 바뀐다.
+<table>
+  <tr>
+    <td align="center"><img src="assets/fsr-sensor-test.gif" width="270" alt="브레드보드에 연결한 FSR 센서를 손가락으로 누르자 노트북 터미널의 측정값이 바뀌는 모습"></td>
+    <td align="center"><img src="assets/avatar-simulation.gif" width="360" alt="대시보드의 3D 아바타가 바른 자세에서 왼쪽, 오른쪽으로 기울고 앞으로 숙였다가 다리를 꼬는 모습"></td>
+  </tr>
+  <tr>
+    <td>FSR 센서 시험(2026-11-03). 센서를 누르면 터미널의 측정값이 바뀐다.</td>
+    <td>대시보드 아바타 시뮬레이션. 가상 센서로 무게를 왼쪽, 오른쪽, 앞으로 옮기고 다리를 꼬면 아바타가 따라 움직인다.</td>
+  </tr>
+</table>
 
 ## 앱 다섯 개로 나뉜다
 
