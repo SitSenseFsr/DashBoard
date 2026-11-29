@@ -4,7 +4,7 @@ import { rotateSeat180 } from "@/api/live/seatWiring";
 import { ChevronDown } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import type { Balance, CenterOfPressure, SensorGrid } from "@/api/live/types";
-import { HeatLegend, SeatHeatmap, toMatrix } from "@/components/charts";
+import { BackHeatmap, hasBackValues, HeatLegend, SeatHeatmap, toMatrix } from "@/components/charts";
 import { HeightField3D, type SamplePoint } from "@/components/charts/HeightField3D";
 import { PillToggle } from "@/components/ui/PillToggle";
 import { barnesGrid, cellsKey, gridCells, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
@@ -115,22 +115,30 @@ const useMapView = createStoredChoice<MapView>("sitsense.pressureMapView", ["fla
 const useSurfaceModel = createStoredChoice<SurfaceModel>("sitsense.pressureSurfaceModel", ["barnes", "ischial"], "barnes");
 
 /**
- * 압력 분포 카드. 평면은 위에서 본 지도(Barnes 24×24)와 압력 중심,
- * 3D 그래프는 같은 값을 z축 높이로 세운 곡면과 센서 위치의 점을 보인다.
+ * 압력 분포 카드. 평면은 위에서 본 좌판 지도(Barnes 24×24)와 압력 중심, 센서 자리의 고리를 보이고,
+ * 등판에 값이 들어오는 센서가 있으면 그 위에 등판 지도를 작게 보인다(센서 값 카드와 같은 순서).
+ * 3D 그래프는 좌판 값을 z축 높이로 세운 곡면과 센서 위치의 점을 보인다.
  */
 export function PressureMapPanel({
   grid,
+  back,
   norm,
   cop,
   fromFront = false,
 }: {
   grid: SensorGrid;
+  /** hello.layout.back. 채널이 정해진 센서가 없으면 좌판만 그린다 */
+  back?: SensorGrid;
   norm: readonly number[] | null;
   cop: CenterOfPressure | null;
   /** 의자 정면에서 본 모습으로 그린다(실제 ESP32 방석) */
   fromFront?: boolean;
 }) {
   const [view, setView] = useMapView();
+  // 등판은 값이 실제로 들어올 때만 그린다(채널 미정이거나, 기록 재생처럼 좌판 값만 있을 때는 좌판만)
+  const showBack = Boolean(
+    back && hasBackValues(back) && back.sensors.some((s) => s.channel !== null && Number.isFinite(norm?.[s.channel])),
+  );
   return (
     <Panel title="압력 분포" aside={view === "flat" ? "위에서 본 모습" : "z = 압력"}>
       <PillToggle
@@ -142,7 +150,23 @@ export function PressureMapPanel({
           { value: "surface", label: "3D 그래프" },
         ]}
       />
-      {view === "flat" ? <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} fromFront={fromFront} /> : <PressureSurface grid={fromFront ? rotateSeat180(grid) : grid} norm={norm} />}
+      {view === "flat" ? (
+        <>
+          {showBack ? (
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-muted">등판</span>
+              {/* 좌판 칸과 같은 크기가 되게 폭을 좁혀 가운데에 둔다 */}
+              <div className="mx-auto" style={{ width: `${Math.min(1, Math.max(0.4, back!.cols / grid.cols)) * 100}%` }}>
+                <BackHeatmap grid={back!} norm={norm} fromFront={fromFront} />
+              </div>
+              <span className="text-[11px] text-muted">좌판</span>
+            </div>
+          ) : null}
+          <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} fromFront={fromFront} />
+        </>
+      ) : (
+        <PressureSurface grid={fromFront ? rotateSeat180(grid) : grid} norm={norm} />
+      )}
       <HeatLegend />
     </Panel>
   );
