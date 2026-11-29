@@ -4,6 +4,9 @@ what gets stored. One ``SeatMonitor`` serves the one user who is sitting on the 
 
 Order for each closed second:
 
+0. Seat confirmation: after a long absence (or the first seat since the server started) the
+   monitor waits until the sitter confirms who they are. While it waits nothing below runs, so
+   nothing is judged or stored for a profile that may be the wrong person.
 1. Session lifecycle from ``seated`` (start, end after the away timeout).
 2. While a calibration runs: feed it, store the Baseline when it is done. No posture or
    alert is judged during calibration.
@@ -48,6 +51,9 @@ from posture_server.sessions.tracker import SessionEnded, SessionStarted, Sessio
 
 log = logging.getLogger(__name__)
 
+# Away this long (or the first seat after the server started) and the next sitter is asked
+# whether they are the active profile. Unrelated to the 30 s that ends a session.
+RESEAT_CONFIRM_MS = 10 * 60 * 1000
 ACTIVE_MODEL_KEY = "active_model_id"  # app_setting: the classifier chosen last time
 
 
@@ -100,6 +106,7 @@ class SeatMonitor:
         seat: Grid,
         tracker: SessionTracker,
         on_change: Callable[[], None] | None = None,
+        reseat_confirm_ms: int = RESEAT_CONFIRM_MS,
         layout: SensorLayout | None = None,
         classifiers: dict[str, Classifier] | None = None,
     ) -> None:
@@ -120,6 +127,10 @@ class SeatMonitor:
         self._next_calibration_id = 1
         self.calibration: Calibration | None = None
         self._last_end_ms: int | None = None
+        self.reseat_confirm_ms = reseat_confirm_ms
+        self.pending = False  # waiting for the sitter to confirm the active profile
+        self._last_seated_ms: int | None = None
+        self._seat_confirmed = False  # someone confirmed since the server started
         self._episode_id: int | None = None
         self._alert_id: int | None = None
         closed = repo.close_dangling_sessions()
@@ -153,6 +164,9 @@ class SeatMonitor:
 
     def on_second(self, end_ms: int, s: SecondSummary) -> SecondResult:
         self._last_end_ms = end_ms
+        self._check_reseat(end_ms, s.seated)
+        if self.pending:
+            return SecondResult(None, 0, None, None)
         try:
             self._session_step(end_ms, s)
         except Exception:  # noqa: BLE001 - storage must never stop the live stream
@@ -189,6 +203,28 @@ class SeatMonitor:
         except Exception:  # noqa: BLE001 - a model error must never stop the live stream
             log.exception("model %s failed on a second", self.model_id)
             return None
+
+    def _check_reseat(self, end_ms: int, seated: bool) -> None:
+        """Start waiting for confirmation when someone sits down after a long absence."""
+        if not seated:
+            return
+        last = self._last_seated_ms
+        away = last is not None and end_ms - last > self.reseat_confirm_ms
+        self._last_seated_ms = end_ms
+        if self.pending or self._calibrating():
+            return
+        if away or not self._seat_confirmed:
+            self._restart_session("normal")  # an open session must not outlive the absence
+            self.pending = True
+            log.info("waiting for the sitter to confirm user %d", self.user_id)
+            self._changed()
+
+    def confirm(self) -> None:
+        """The sitter says they are the active profile (or picked one): judging may start."""
+        self._seat_confirmed = True
+        if self.pending:
+            self.pending = False
+            self._changed()
 
     def _session_step(self, end_ms: int, s: SecondSummary) -> None:
         event = self.sessions.observe(end_ms, s.seated)
@@ -273,11 +309,14 @@ class SeatMonitor:
                 "calibration_running", "Calibration 중에는 사용자를 바꿀 수 없습니다"
             )
         if user_id == self.user_id:
+            self.confirm()
             return
         self._restart_session("normal")
         self.user_id = user_id
         self.repo.set_active_user_id(user_id)
         self._load_user()
+        self._seat_confirmed = True
+        self.pending = False
         self._changed()
 
     def models(self) -> list[ModelInfo]:
@@ -318,6 +357,7 @@ class SeatMonitor:
             raise MonitorError("calibration_running", "이미 Calibration이 진행 중입니다")
         self.calibration = Calibration(self._next_calibration_id, self.user_id)
         self._next_calibration_id += 1
+        self.confirm()  # starting a calibration is the sitter acting as this profile
         self._restart_session("calibration")
         return self.calibration.status()
 
