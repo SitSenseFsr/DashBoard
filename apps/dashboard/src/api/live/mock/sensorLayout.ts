@@ -1,7 +1,8 @@
 import type { SensorLayout } from "../types";
 
 /**
- * apps/posture-server/seeds/sensor_layout.json(version 1)의 사본.
+ * 좌판은 apps/posture-server/seeds/sensor_layout.json(version 1)의 사본.
+ * 등판은 실제 의자처럼 FSR 4개(2×2)를 C16~C19에 둔다. 샘플 화면에서 등판 값도 보이게 하려는 가상 배선이다.
  * 다른 앱의 파일을 import하지 않기 위해 복사해 둔다. mock 생성기의 hello.layout으로만 쓴다.
  * 실제 서버에 붙으면 서버가 보낸 hello.layout을 쓰므로, 원본이 바뀌면 이 사본만 맞춰 고친다.
  * row 0 = 앞(좌판)/위(등받이), col 0 = 앉은 사람의 왼쪽.
@@ -30,15 +31,13 @@ export const MOCK_SENSOR_LAYOUT: SensorLayout = {
     ],
   },
   back: {
-    rows: 3,
+    rows: 2,
     cols: 2,
     sensors: [
-      { id: "B01", channel: null, row: 0, col: 0 },
-      { id: "B02", channel: null, row: 0, col: 1 },
-      { id: "B03", channel: null, row: 1, col: 0 },
-      { id: "B04", channel: null, row: 1, col: 1 },
-      { id: "B05", channel: null, row: 2, col: 0 },
-      { id: "B06", channel: null, row: 2, col: 1 },
+      { id: "B01", channel: 16, row: 0, col: 0 },
+      { id: "B02", channel: 17, row: 0, col: 1 },
+      { id: "B03", channel: 18, row: 1, col: 0 },
+      { id: "B04", channel: 19, row: 1, col: 1 },
     ],
   },
 };

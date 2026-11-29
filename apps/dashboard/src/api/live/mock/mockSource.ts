@@ -13,7 +13,8 @@ import { SitterSimulator } from "./simulator";
 const FRAME_INTERVAL_MS = 50;
 const SECOND_MS = 1000;
 const STATUS_INTERVAL_MS = 5000;
-const CHANNELS = 16;
+/** 좌판 16개 + 등판 4개(mock/sensorLayout.ts) */
+const CHANNELS = 20;
 const TOTAL_MIN = 0.6;
 const ALERT_THRESHOLD_MS = 30_000;
 /** 가끔 프레임을 빠뜨려 frameHz가 20보다 조금 낮게 보이게 한다 */

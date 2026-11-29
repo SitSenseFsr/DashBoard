@@ -61,6 +61,13 @@ export function withSerialSeatWiring(hello: HelloMessage): HelloMessage {
 }
 
 /**
+ * 등판 격자(row 0 = 위, col 0 = 앉은 사람의 왼쪽)를 의자 정면에서 본 모습으로: 좌우만 뒤집는다(왼쪽 = 앉은 사람의 오른쪽).
+ */
+export function mirrorBack(grid: SensorGrid): SensorGrid {
+  return { ...grid, sensors: grid.sensors.map((s) => ({ ...s, col: grid.cols - 1 - s.col })) };
+}
+
+/**
  * 정면에서 본 격자 ↔ 앉은 사람 기준 격자(row 0 = 앞, col 0 = 앉은 사람의 왼쪽). 180도 돌리기라 두 번 하면 제자리다.
  */
 export function rotateSeat180(grid: SensorGrid): SensorGrid {
