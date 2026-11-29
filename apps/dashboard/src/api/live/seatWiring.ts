@@ -36,15 +36,19 @@ function isFourByFour(seat: SensorGrid): boolean {
   return seat.rows === SERIAL_SEAT_CHANNELS.length && seat.cols === SERIAL_SEAT_CHANNELS[0].length;
 }
 
-/** 이 hello의 좌판을 의자 정면에서 본 모습으로 다시 놓는가: ESP32 시리얼에서 온 좌판일 때 */
+/**
+ * 이 hello의 좌판을 의자 정면에서 본 모습으로 다시 놓는가: ESP32 시리얼에서 온 좌판이거나, 4×4가 아닌 배치(좌판 13개)일 때.
+ * 13개 배치는 샘플(mock)·재생(replay)에서도 실제 의자와 같은 모습으로 보이게 늘 정면 모습으로 그린다.
+ */
 export function usesSerialSeatWiring(hello: HelloMessage | null): boolean {
-  return hello?.source === "serial" && Boolean(hello.layout?.seat);
+  const seat = hello?.layout?.seat;
+  return Boolean(seat) && (hello?.source === "serial" || !isFourByFour(seat!));
 }
 
 /**
  * 시리얼 hello의 좌판을 의자 정면에서 본 모습으로 바꾼 hello. 4×4면 채널을 실제 배선 위치로 바꾼다. 센서 id는 채널을 따라간다(C9 자리에는 서버에서
  * C9였던 센서의 id). 기준 자세 평균처럼 서버가 id로 보내는 값이 같은 센서에 붙게 하기 위해서다.
- * 샘플(mock)·재생(replay)은 서버 배치로 값을 만들었으므로 바꾸지 않는다.
+ * 4×4 배치의 샘플(mock)·재생(replay)은 서버 배치로 값을 만들었으므로 바꾸지 않는다.
  */
 export function withSerialSeatWiring(hello: HelloMessage): HelloMessage {
   if (!usesSerialSeatWiring(hello)) return hello;
