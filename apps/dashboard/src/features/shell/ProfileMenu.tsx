@@ -10,11 +10,11 @@ import { useApi, useQuery } from "@/api/rest";
  * 지금 의자에 앉은 사람 고르기(프로필 방식, 비밀번호 없음). 고르면 서버가 그 사람의 Baseline과 설정으로 판단한다.
  * 브라우저 mock 데이터일 때는 서버가 없으므로 "서버에 연결" 버튼만 보인다.
  */
-export function ProfileMenu() {
+export function ProfileMenu({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { api, switchToServer } = useApi();
   const { hello } = useLiveSeconds();
   const users = useQuery((a) => a.listUsers());
-  const [open, setOpen] = useState(false);
+  const setOpen = onOpenChange;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export function ProfileMenu() {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   if (!api) {
     return (
@@ -80,7 +80,7 @@ export function ProfileMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         className="flex h-[34px] items-center gap-2 rounded-full border border-card-border bg-chip px-3.5 text-[13px] font-medium text-heading"
       >
         <UserRound size={15} aria-hidden />

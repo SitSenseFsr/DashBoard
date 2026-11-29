@@ -53,6 +53,7 @@ def hello(
     baseline: dict[str, Any] | None = None,
     threshold_ms: int = ALERT_THRESHOLD_MS,
     alert_method: str = "dashboard",
+    confirm_pending: bool = False,
     model: ModelInfo | None = None,
 ) -> dict[str, Any]:
     return {
@@ -66,6 +67,7 @@ def hello(
         "alert": {"thresholdMs": threshold_ms, "method": alert_method},
         "user": user,
         "baseline": baseline,
+        "confirm": {"pending": confirm_pending},
         "model": None if model is None else model_body(model),
     }
 

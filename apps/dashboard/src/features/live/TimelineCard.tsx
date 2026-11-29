@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import type { MouseEvent } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { createStoredChoice } from "@/lib/storedChoice";
 import { POSTURE_IDS } from "@/api/live/types";
 import type { PostureBucket } from "@/lib/accumulate";
@@ -33,7 +33,6 @@ export interface ReplayControls {
 }
 
 const UNCLASSIFIED_COLOR = "#5A6068";
-const TICKS = ["−60분", "−50", "−40", "−30", "−20", "−10", "지금"];
 
 function bucketColor(key: PostureBucket): string {
   if (key === "away") return AWAY_COLOR;
@@ -53,6 +52,24 @@ function formatDuration(sec: number): string {
   return m > 0 ? `${m}분 ${String(s).padStart(2, "0")}초` : `${s}초`;
 }
 
+/** 기록이 이보다 짧아도 축은 이 길이로 둔다(1~2초짜리 기록이 화면 전체로 늘어나지 않게) */
+const MIN_SPAN_MS = 60 * 1000;
+const TICK_COUNT = 6;
+/** 이 간격(ms) 안에서 이어서 난 알림은 띠에 한 번만 그린다 */
+const ALERT_MERGE_MS = 15 * 1000;
+const KEY_STEP_MS = 10 * 1000;
+const KEY_BIG_STEP_MS = 60 * 1000;
+
+function tickLabel(ms: number): string {
+  return ms < 10 * 60 * 1000 ? formatClock(ms) : `${Math.round(ms / 60000)}분`;
+}
+
+function formatTotal(sec: number): string {
+  return sec >= 60 ? `${Math.round(sec / 60)}분` : `${sec}초`;
+}
+
+const clockOf = (t: number) => new Date(t).toLocaleTimeString("ko-KR", { hour12: false });
+
 /**
  * 최근 60분 착석 습관 카드. 위쪽은 착석 습관 리포트(SittingReport, #73)이고,
  * 아래는 자세 흐름 띠(알림이 나간 시점에 세로 표시)와 착석 리플레이다.
@@ -70,21 +87,64 @@ export function TimelineCard({
   const [detailsChoice, setDetails] = useHabitDetails();
   // 리플레이 중에는 재생 막대가 안에 있으므로 늘 펼친다
   const open = detailsChoice === "open" || replay !== null;
+  const first = entries[0]?.t ?? 0;
   const now = entries.length ? entries[entries.length - 1].t : 0;
-  const start = now - TIMELINE_WINDOW_MS;
-  const pct = (t: number) => ((t - start) / TIMELINE_WINDOW_MS) * 100;
+  const spanMs = entries.length
+    ? Math.min(TIMELINE_WINDOW_MS, Math.max(MIN_SPAN_MS, now - first + 1000))
+    : TIMELINE_WINDOW_MS;
+  const start = now - spanMs;
+  const pct = (t: number) => ((t - start) / spanMs) * 100;
+  const [hoverT, setHoverT] = useState<number | null>(null);
+  const [focused, setFocused] = useState(false);
 
   // 같은 상태가 이어진 구간으로 묶는다
   const segments: Array<{ key: PostureBucket; from: number; to: number }> = [];
-  const alertMarks: number[] = [];
+  const alertTimes: number[] = [];
+  const seconds = new Map<PostureBucket, number>();
   let prevAlert = false;
   for (const e of entries) {
     const last = segments[segments.length - 1];
     if (last && last.key === e.key && e.t - last.to <= 2000) last.to = e.t;
     else segments.push({ key: e.key, from: e.t - 1000, to: e.t });
-    if (e.alert && !prevAlert) alertMarks.push(e.t);
+    if (e.alert && !prevAlert) alertTimes.push(e.t);
     prevAlert = e.alert;
+    seconds.set(e.key, (seconds.get(e.key) ?? 0) + 1);
   }
+  // 가까운 알림은 띠에 한 번만 그린다. 알림 횟수 통계는 합치지 않고 그대로 센다
+  const alertMarks = alertTimes.filter((t, i) => i === 0 || t - alertTimes[i - 1] > ALERT_MERGE_MS);
+  const legend = ([...POSTURE_IDS, "unclassified", "away"] as PostureBucket[]).filter(
+    (k) => (seconds.get(k) ?? 0) > 0,
+  );
+
+  const describe = (t: number): string => {
+    const seg = segments.find((x) => t >= x.from && t <= x.to);
+    if (!seg) return clockOf(t);
+    return `${clockOf(t)} · ${bucketLabel(seg.key)} · 이 상태 ${formatDuration(Math.round((seg.to - seg.from) / 1000))}`;
+  };
+  const timeAt = (e: { clientX: number; currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.min(now, Math.max(first, start + ((e.clientX - r.left) / r.width) * spanMs));
+  };
+  const cursor = replay?.t ?? now;
+  const readoutT = hoverT ?? (replay ? replay.t : focused ? now : null);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!entries.length) return;
+    const step = e.shiftKey ? KEY_BIG_STEP_MS : KEY_STEP_MS;
+    const target =
+      e.key === "ArrowLeft" || e.key === "ArrowDown"
+        ? cursor - step
+        : e.key === "ArrowRight" || e.key === "ArrowUp"
+          ? cursor + step
+          : e.key === "Home"
+            ? first
+            : e.key === "End"
+              ? now
+              : null;
+    if (target === null) return;
+    e.preventDefault();
+    controls.onSeek(Math.min(now, Math.max(first, target)));
+  };
 
   return (
     <section
@@ -98,7 +158,7 @@ export function TimelineCard({
         <HabitPrefsButton />
       </div>
 
-      <SittingReport entries={entries} alerts={alertMarks.length} open={open} />
+      <SittingReport entries={entries} alerts={alertTimes.length} open={open} />
 
       {open ? (
         <>
@@ -110,62 +170,85 @@ export function TimelineCard({
 
         <div className="relative pt-3">
           <div
-            className="relative h-8 cursor-pointer overflow-hidden rounded-[4px] bg-track"
-            onClick={(e: MouseEvent<HTMLDivElement>) => {
-              if (!entries.length) return;
-              const r = e.currentTarget.getBoundingClientRect();
-              const t = start + ((e.clientX - r.left) / r.width) * TIMELINE_WINDOW_MS;
-              controls.onSeek(Math.min(now, Math.max(entries[0].t, t)));
-            }}
-            title="누르면 그 시각부터 리플레이합니다"
+            role="slider"
+            tabIndex={entries.length ? 0 : -1}
+            aria-label="자세 기록 위치. 방향키로 10초씩, Shift와 방향키로 1분씩 움직입니다"
+            aria-valuemin={first}
+            aria-valuemax={now}
+            aria-valuenow={Math.min(now, Math.max(first, cursor))}
+            aria-valuetext={entries.length ? describe(cursor) : "기록 없음"}
+            aria-disabled={!entries.length}
+            className="relative h-9 cursor-pointer overflow-hidden rounded-[4px] bg-track focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading"
+            onClick={(e: MouseEvent<HTMLDivElement>) => entries.length && controls.onSeek(timeAt(e))}
+            onPointerMove={(e) => entries.length && setHoverT(timeAt(e))}
+            onPointerLeave={() => setHoverT(null)}
+            onKeyDown={onKeyDown}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
           >
-            {segments.map((s) => (
+            {entries.length === 0 ? (
+              <span className="absolute inset-0 flex items-center justify-center text-[12px] text-muted">
+                아직 기록이 없습니다. 서버에 연결해 앉으면 여기에 쌓입니다.
+              </span>
+            ) : null}
+            {segments.map((x) => (
               <div
-                key={s.from}
+                key={x.from}
                 className="absolute inset-y-0"
                 style={{
-                  left: `${Math.max(0, pct(s.from))}%`,
-                  width: `${Math.max(0.15, pct(s.to) - Math.max(0, pct(s.from)))}%`,
-                  background: bucketColor(s.key),
+                  left: `${Math.max(0, pct(x.from))}%`,
+                  width: `${Math.max(0.15, pct(x.to) - Math.max(0, pct(x.from)))}%`,
+                  background: bucketColor(x.key),
                 }}
-                title={`${bucketLabel(s.key)} · ${formatDuration(Math.round((s.to - s.from) / 1000))}`}
+              />
+            ))}
+            {alertMarks.map((t) => (
+              <div
+                key={t}
+                className="absolute inset-y-0 -ml-px w-[3px] bg-warning shadow-[0_0_0_1px_rgba(14,16,18,0.7)]"
+                style={{ left: `${pct(t)}%` }}
+                aria-hidden
               />
             ))}
           </div>
           {replay ? (
             <div
-              className="pointer-events-none absolute top-0 -ml-px h-[50px] w-0.5 rounded-[1px] bg-heading shadow-[0_0_0_2px_rgba(14,16,18,0.6)]"
+              className="pointer-events-none absolute top-1 -ml-px h-[44px] w-0.5 rounded-[1px] bg-heading shadow-[0_0_0_2px_rgba(14,16,18,0.6)]"
               style={{ left: `${pct(replay.t)}%` }}
               aria-hidden
             />
           ) : null}
-          {alertMarks.map((t) => (
-            <div
-              key={t}
-              className="absolute top-0 -ml-px h-[50px] w-0.5 rounded-[1px] bg-warning"
-              style={{ left: `${pct(t)}%` }}
-              aria-hidden
-            />
+        </div>
+        <div className="flex justify-between font-mono text-[11px] text-muted" aria-hidden>
+          {Array.from({ length: TICK_COUNT + 1 }, (_, i) => (
+            <span key={i}>{i === TICK_COUNT ? "지금" : `−${tickLabel((spanMs * (TICK_COUNT - i)) / TICK_COUNT)}`}</span>
           ))}
         </div>
-        <div className="flex justify-between font-mono text-[11px] text-muted">
-          {TICKS.map((t) => (
-            <span key={t}>{t}</span>
-          ))}
-        </div>
+        <p className="min-h-[18px] text-[13px] text-heading" aria-hidden>
+          {readoutT !== null && entries.length ? (
+            describe(readoutT)
+          ) : (
+            <span className="text-muted">띠에 마우스를 올리거나 누르면 그 시각의 자세를 볼 수 있습니다.</span>
+          )}
+        </p>
 
-        <div className="flex flex-wrap gap-4 text-[12px] text-body">
-          {POSTURE_IDS.map((id) => (
-            <Key key={id} color={POSTURE_COLORS[id]}>
-              {POSTURE_WORDS[id].noun}
-            </Key>
+        <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[12px] text-body">
+          {legend.map((k) => (
+            <li key={k}>
+              <Key color={bucketColor(k)}>
+                {bucketLabel(k)}
+                <span className="font-mono text-muted">· {formatTotal(seconds.get(k) ?? 0)}</span>
+              </Key>
+            </li>
           ))}
-          <Key color={UNCLASSIFIED_COLOR}>판단 전</Key>
-          <Key color={AWAY_COLOR}>{AWAY_LABEL}</Key>
-          <Key color="var(--color-warning)" bar>
-            자세 알림
-          </Key>
-        </div>
+          {alertMarks.length ? (
+            <li>
+              <Key color="var(--color-warning)" bar>
+                자세 알림
+              </Key>
+            </li>
+          ) : null}
+        </ul>
         </>
       ) : null}
 
@@ -186,7 +269,7 @@ export function TimelineCard({
 function Key({ color, bar, children }: { color: string; bar?: boolean; children: React.ReactNode }) {
   return (
     <span className="flex items-center gap-1.5">
-      <i className={bar ? "h-3 w-0.5 rounded-[1px]" : "size-3 rounded-[3px]"} style={{ background: color }} />
+      <i className={bar ? "h-3 w-[3px] rounded-[1px]" : "size-3 rounded-[3px]"} style={{ background: color }} />
       {children}
     </span>
   );

@@ -4,6 +4,7 @@ import csv
 import random
 import statistics
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,7 +17,9 @@ from posture_server.adapters.measured.replay import (
     ReplaySource,
     frames_of,
     playlist,
+    seat_participants,
 )
+from posture_server.baseline.model import Baseline
 from posture_server.cli.main import main
 from posture_server.collect.raw_import import baseline_of, import_trials
 from posture_server.features.vector import feature_row
@@ -233,3 +236,19 @@ def test_replay_source_notes_who_is_playing(tmp_path):
     assert seated[0] == "U01" and len(frames) >= FRAMES_PER_SECOND
     notes = [source.second_note(s * 1000) for s in list(source._notes)]
     assert {"participant": "U01", "posture": "P0"} in notes
+
+
+def test_seating_a_replayed_participant_confirms_the_seat():
+    calls = []
+    monitor = SimpleNamespace(
+        user_id=1,
+        baseline_changed=lambda uid: calls.append("baseline"),
+        confirm=lambda: calls.append("confirm"),
+    )
+    store = SimpleNamespace(update_user=lambda uid, **kw: None, insert_baseline=lambda b, at: None)
+    hub = SimpleNamespace(monitor=monitor, run_soon=lambda fn: fn())
+    source = SimpleNamespace(on_person=None)
+    baseline = Baseline(0, {}, {}, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0)
+    seat_participants(source, hub, store, {"U01": baseline})
+    source.on_person("U01")
+    assert calls == ["baseline", "confirm"]

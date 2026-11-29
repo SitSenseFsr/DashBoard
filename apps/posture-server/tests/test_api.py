@@ -36,9 +36,11 @@ def client():
 
 
 class Clock:
-    def __init__(self, monitor):
+    def __init__(self, monitor, confirmed=True):
         self.monitor = monitor
         self.t = T0
+        if confirmed:  # the first seat after start asks for confirmation; most tests skip that
+            monitor.confirm()
 
     def feed(self, s, n=1):
         result = None
@@ -158,3 +160,112 @@ def test_mock_controls(client):
 def test_openapi_lists_the_api(client):
     paths = client.get("/openapi.json").json()["paths"]
     assert {"/api/users", "/api/active-user", "/api/calibrations", "/api/alerts"} <= set(paths)
+
+
+def test_delete_user(client):
+    created = client.post("/api/users", json={"name": "P01"}).json()
+    assert client.delete(f"/api/users/{created['id']}").status_code == 204
+    assert [u["id"] for u in client.get("/api/users").json()] == [1]
+    r = client.delete(f"/api/users/{created['id']}")
+    assert r.status_code == 404 and r.json()["code"] == "user_not_found"
+
+
+def test_delete_refuses_active_and_last_user(client):
+    r = client.delete("/api/users/1")  # the only user, and active
+    assert r.status_code == 409 and r.json()["code"] == "last_user"
+    client.post("/api/users", json={"name": "P01"})
+    r = client.delete("/api/users/1")  # active, but not the last
+    assert r.status_code == 409 and r.json()["code"] == "user_active"
+    assert len(client.get("/api/users").json()) == 2
+
+
+def test_delete_user_removes_their_sessions(client):
+    monitor = client.app_state.monitor
+    client.post("/api/users", json={"name": "P01"})
+    Clock(monitor).feed(sec(), 3)  # a session for user 1 is stored
+    assert client.put("/api/active-user", json={"userId": 2}).status_code == 200
+    assert client.delete("/api/users/1").status_code == 204
+    store = client.app_state.monitor.repo
+    assert store.conn.execute("SELECT COUNT(*) FROM session").fetchone()[0] == 0
+    assert store.conn.execute("SELECT COUNT(*) FROM sensor_frame").fetchone()[0] == 0
+
+
+def hello_of(client):
+    return client.app_state.hub.hello()
+
+
+CONFIRM_MS = 600_000
+
+
+def test_first_seat_after_start_waits_for_confirmation(client):
+    monitor = client.app_state.monitor
+    clock = Clock(monitor, confirmed=False)
+    assert hello_of(client)["confirm"] == {"pending": False}
+    r = clock.feed(sec(), 3)
+    assert monitor.pending is True and hello_of(client)["confirm"] == {"pending": True}
+    assert r.posture is None and r.alert is None
+    # nothing is recorded for the wrong person while waiting
+    assert monitor.session_id is None
+    store = client.app_state.monitor.repo
+    assert store.conn.execute("SELECT COUNT(*) FROM session").fetchone()[0] == 0
+
+    assert client.post("/api/active-user/confirm").json()["id"] == 1
+    assert monitor.pending is False and hello_of(client)["confirm"] == {"pending": False}
+    clock.feed(sec(), 2)
+    assert monitor.session_id is not None
+    assert store.conn.execute("SELECT COUNT(*) FROM session").fetchone()[0] == 1
+
+
+def baseline_for_user_1(client, clock):
+    client.post("/api/calibrations")
+    for _ in range(3):
+        clock.feed(sec(), 30)
+        clock.feed(sec(False), 1)
+
+
+def test_long_absence_asks_again_but_short_one_does_not(client):
+    monitor = client.app_state.monitor
+    clock = Clock(monitor)
+    baseline_for_user_1(client, clock)
+    clock.feed(sec(), 6)
+    assert monitor.pending is False
+
+    clock.feed(sec(False), 120)  # two minutes away: same person
+    clock.feed(sec(), 1)
+    assert monitor.pending is False
+
+    clock.feed(sec(False), CONFIRM_MS // 1000 + 1)  # more than ten minutes
+    r = clock.feed(sec(), 6)
+    assert monitor.pending is True
+    assert r.posture is None and r.alert is None  # not judged until confirmed
+    clock.feed(sec(), 6)
+    assert monitor.pending is True  # no answer: it stays
+
+    client.post("/api/active-user/confirm")
+    r = clock.feed(sec(), 6)
+    assert monitor.pending is False and r.posture == "P0"
+
+
+def test_choosing_a_profile_counts_as_confirmation(client):
+    monitor = client.app_state.monitor
+    client.post("/api/users", json={"name": "P01"})
+    Clock(monitor, confirmed=False).feed(sec(), 2)
+    assert monitor.pending is True
+    client.put("/api/active-user", json={"userId": 2})
+    assert monitor.pending is False
+
+
+def test_starting_calibration_confirms_and_calibration_is_never_held(client):
+    monitor = client.app_state.monitor
+    clock = Clock(monitor, confirmed=False)
+    clock.feed(sec(), 2)
+    assert monitor.pending is True
+    client.post("/api/calibrations")
+    assert monitor.pending is False
+    clock.feed(sec(False), CONFIRM_MS // 1000 + 1)
+    clock.feed(sec(), 2)
+    assert monitor.pending is False  # no prompt while a calibration runs
+
+
+def test_confirm_without_pending_is_harmless(client):
+    assert client.post("/api/active-user/confirm").status_code == 200

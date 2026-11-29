@@ -5,6 +5,24 @@ import { useState } from "react";
 import { useLiveSeconds } from "@/api/live";
 import { useApi } from "@/api/rest";
 
+/** 라이브 화면 위쪽: 지금 누구 기준으로 판정 중인지. Baseline이 없으면 판정이 꺼져 있다고 함께 알린다 */
+export function ActiveProfileBadge() {
+  const { source, connection, hello } = useLiveSeconds();
+  if (source !== "ws" || connection !== "open" || !hello?.user) return null;
+  const waiting = hello.confirm?.pending === true;
+  const noBaseline = !hello.baseline;
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-card-border bg-surface px-5 py-3">
+      <span className="text-[20px] font-bold text-heading">{hello.user.name} 기준으로 판정 중</span>
+      {waiting ? (
+        <span className="rounded-full bg-warning-soft px-2.5 py-1 text-[12px] text-warning">확인 대기 중 · 판정 보류</span>
+      ) : noBaseline ? (
+        <span className="rounded-full bg-warning-soft px-2.5 py-1 text-[12px] text-warning">기준 자세 없음 · 판정 꺼짐</span>
+      ) : null}
+    </div>
+  );
+}
+
 /** 서버에 붙었는데 지금 앉은 사람의 Baseline이 없으면: 판단과 알림이 꺼져 있다는 안내 */
 export function BaselineNotice() {
   const { source, connection, hello } = useLiveSeconds();
