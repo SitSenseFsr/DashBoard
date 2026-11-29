@@ -34,7 +34,7 @@ function diffsOf(T: PostureTemplates): number[][] {
 }
 
 /** 4×4 예시값을 단위 좌표(u, v: 0~1, u = 왼쪽→오른쪽, v = 앞→뒤)에서 겹선형 보간한다 */
-function sample4x4(values: readonly number[], u: number, v: number): number {
+export function sample4x4(values: readonly number[], u: number, v: number): number {
   const x = Math.min(3, Math.max(0, u * 3));
   const y = Math.min(3, Math.max(0, v * 3));
   const c0 = Math.min(2, Math.floor(x));

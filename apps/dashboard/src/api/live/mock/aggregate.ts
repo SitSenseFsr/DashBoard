@@ -47,10 +47,11 @@ export function aggregateSecond(
     w += v;
     wx += v * s.col;
     wy += v * s.row;
-    if (s.col < cols / 2) sL += v;
-    else sR += v;
-    if (s.row < rows / 2) sF += v;
-    else sB += v;
+    // 홀수 격자의 가운데 열·줄은 어느 쪽에도 넣지 않는다(posture-server sensors/layout.py와 같다)
+    if (s.col < (cols - 1) / 2) sL += v;
+    else if (s.col > (cols - 1) / 2) sR += v;
+    if (s.row < (rows - 1) / 2) sF += v;
+    else if (s.row > (rows - 1) / 2) sB += v;
   }
 
   const cop =

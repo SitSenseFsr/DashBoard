@@ -1,10 +1,13 @@
+import { sample4x4 } from "@/lib/postureBlend";
 import { POSTURE_IDS, type PostureId } from "../types";
+import { MOCK_CHANNEL_COUNT, MOCK_SENSOR_LAYOUT } from "./sensorLayout";
 
 /**
  * 가상의 착석자. 대부분 기준 자세(P0)로 앉아 있다가 20~90초 동안 P1~P5로 흐트러지고,
- * AWAY_PROBABILITY만큼 10~30초 자리를 비운다(데모 동안은 0). 자세마다 좌판 4×4 압력 분포가 그럴듯하게 바뀐다.
- * 격자 방향은 sensor_layout.json과 같다: row 0 = 앞, col 0 = 왼쪽, 채널 k = row*4 + col.
- * 등판 2×2(row 0 = 위, col 0 = 왼쪽)는 그 뒤 채널 16~19다. 뒤로 기대면 세게, 앞으로 숙이면 약하게 눌린다.
+ * AWAY_PROBABILITY만큼 10~30초 자리를 비운다(데모 동안은 0). 자세마다 좌판 압력 분포가 그럴듯하게 바뀐다.
+ * 좌판은 mock/sensorLayout.ts의 13개 배치(5×5, row 0 = 앞, col 0 = 왼쪽)다. 센서마다 그 자리의 압력을 만들어 자기 채널에 넣는다.
+ * 센서가 없는 채널(C10, C13, C15)은 0이다.
+ * 등판 2×2(row 0 = 위, col 0 = 왼쪽)는 채널 16~19다. 뒤로 기대면 세게, 앞으로 숙이면 약하게 눌린다.
  */
 
 type Phase = { kind: "seated"; posture: PostureId } | { kind: "away" };
@@ -35,6 +38,7 @@ const AWAY: Shape = { lr: 0, fb: 0, load: 0, slump: 0 };
  * 사람이 앉은 모양을 흉내 낸다: 좌골이 닿는 뒤쪽 가운데가 가장 높고(2행),
  * 엉덩이 뒤쪽(3행)이 그다음, 앞으로 갈수록 허벅지 두 갈래가 가늘게 이어진다.
  * pressure-map의 예시값 "기준 착석"을 이 레이아웃 방향(0행 = 앞)으로 뒤집은 값이다. 가상값이다.
+ * 4×4로 적어 두고, 13개 배치의 센서 자리에서는 같은 위치를 보간해 쓴다.
  */
 const BASE = [
   [0.1, 0.24, 0.24, 0.1],
@@ -47,6 +51,7 @@ const BACK_BASE = [
   [0.2, 0.2],
   [0.34, 0.34],
 ];
+const BASE_FLAT = BASE.flat();
 const ADC_MAX = 4095;
 const FULL_SCALE = ADC_MAX;
 /** 기준 자세가 끝날 때 자리를 비울 확률. 데모 동안은 늘 앉아 있게 0으로 둔다(원래 0.15) */
@@ -65,7 +70,7 @@ export class SitterSimulator {
   private target: Shape = SHAPES.P0;
   private shape: Shape = { ...SHAPES.P0 };
   private elapsedMs = 0;
-  private readonly gains = Array.from({ length: 20 }, () => uniform(0.9, 1.1));
+  private readonly gains = Array.from({ length: MOCK_CHANNEL_COUNT }, () => uniform(0.9, 1.1));
 
   /** 지금 시뮬레이터가 '정답'으로 가진 자세. 자리를 비웠으면 null */
   get posture(): PostureId | null {
@@ -87,7 +92,7 @@ export class SitterSimulator {
     };
   }
 
-  /** 한 프레임의 ADC 원시값 20개: 좌판 16개 + 등판 4개 */
+  /** 한 프레임의 ADC 원시값(채널 순서): 좌판 13개 + 등판 4개, 나머지 채널은 0 */
   sample(): number[] {
     const t = this.elapsedMs;
     const { slump } = this.shape;
@@ -95,31 +100,30 @@ export class SitterSimulator {
     const fb = this.shape.fb + 0.03 * Math.sin((2 * Math.PI * t) / 11_000 + 1);
     const load = this.shape.load * (1 + 0.015 * Math.sin((2 * Math.PI * t) / 4000));
 
-    const raw: number[] = [];
-    for (let r = 0; r < 4; r++) {
-      for (let c = 0; c < 4; c++) {
-        const colPos = (1.5 - c) / 1.5; // 왼쪽 +1 … 오른쪽 -1
-        const rowPos = (1.5 - r) / 1.5; // 앞 +1 … 뒤 -1
-        const fLr = Math.max(0.05, 1 + lr * colPos * 0.9);
-        const fFb = Math.max(0.05, 1 + fb * rowPos * 0.9);
-        const fSlump = r === 3 ? 1 + 0.5 * slump : r === 0 ? 1 - 0.55 * slump : 1;
-        const k = r * 4 + c;
-        const pressed = BASE[r][c] * FULL_SCALE * load * fLr * fFb * fSlump * this.gains[k];
-        const noise = gaussian() * (load > 0.2 ? 35 : 8);
-        const v = pressed + noise + 6;
-        raw.push(Math.round(Math.min(ADC_MAX, Math.max(0, v))));
-      }
+    const raw = new Array<number>(MOCK_CHANNEL_COUNT).fill(0);
+    const adc = (pressed: number) => {
+      const noise = gaussian() * (load > 0.2 ? 35 : 8);
+      return Math.round(Math.min(ADC_MAX, Math.max(0, pressed + noise + 6)));
+    };
+    const { seat, back } = MOCK_SENSOR_LAYOUT;
+    for (const s of seat.sensors) {
+      if (s.channel === null) continue;
+      const u = seat.cols > 1 ? s.col / (seat.cols - 1) : 0.5;
+      const v = seat.rows > 1 ? s.row / (seat.rows - 1) : 0.5;
+      const colPos = 1 - 2 * u; // 왼쪽 +1 … 오른쪽 -1
+      const rowPos = 1 - 2 * v; // 앞 +1 … 뒤 -1
+      const fLr = Math.max(0.05, 1 + lr * colPos * 0.9);
+      const fFb = Math.max(0.05, 1 + fb * rowPos * 0.9);
+      const fSlump = s.row === seat.rows - 1 ? 1 + 0.5 * slump : s.row === 0 ? 1 - 0.55 * slump : 1;
+      raw[s.channel] = adc(sample4x4(BASE_FLAT, u, v) * FULL_SCALE * load * fLr * fFb * fSlump * this.gains[s.channel]);
     }
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 2; c++) {
-        const fLr = Math.max(0.05, 1 + lr * (c === 0 ? 0.6 : -0.6));
-        // 뒤로 기대면(fb < 0) 등판이 더 눌린다. 구부정하면 허리가 뜨고 어깨 쪽이 닿는다
-        const fFb = Math.max(0.05, 1 - fb * 1.3);
-        const fSlump = r === 0 ? 1 + 0.6 * slump : 1 - 0.7 * slump;
-        const pressed = BACK_BASE[r][c] * FULL_SCALE * load * fLr * fFb * fSlump * this.gains[16 + r * 2 + c];
-        const noise = gaussian() * (load > 0.2 ? 35 : 8);
-        raw.push(Math.round(Math.min(ADC_MAX, Math.max(0, pressed + noise + 6))));
-      }
+    for (const s of back.sensors) {
+      if (s.channel === null) continue;
+      const fLr = Math.max(0.05, 1 + lr * (s.col === 0 ? 0.6 : -0.6));
+      // 뒤로 기대면(fb < 0) 등판이 더 눌린다. 구부정하면 허리가 뜨고 어깨 쪽이 닿는다
+      const fFb = Math.max(0.05, 1 - fb * 1.3);
+      const fSlump = s.row === 0 ? 1 + 0.6 * slump : 1 - 0.7 * slump;
+      raw[s.channel] = adc(BACK_BASE[s.row][s.col] * FULL_SCALE * load * fLr * fFb * fSlump * this.gains[s.channel]);
     }
     return raw;
   }
