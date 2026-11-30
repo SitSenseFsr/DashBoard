@@ -121,6 +121,11 @@ export function mockSource({ backfillSeconds = 600 }: MockSourceOptions = {}): L
           }
           onMessage(buildSecond(frames, now - i * SECOND_MS, SECOND_MS));
         }
+        // 백필이 끝난 뒤 실시간 데모는 바른 자세(P0)에서 기준을 잡고 각 자세를 순서대로 천천히 순환한다.
+        sim.startDemoCycle();
+        deviationMs = 0;
+        alert = { active: false, sinceMs: null, postureId: null };
+        lastPosture = "P0";
         sentAt.length = 0;
         liveSince = Date.now();
         emitStatus();

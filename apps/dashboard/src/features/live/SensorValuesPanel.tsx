@@ -20,8 +20,9 @@ const PRESSED = 50;
  */
 export function SensorValuesPanel() {
   const seconds = useLiveSeconds();
-  // 숫자를 읽을 수 있게 5Hz로만 다시 그린다
-  const { lastFrame } = useLiveFrames(200);
+  // 실제 센서는 5Hz로, 샘플 데모는 숫자가 눈 아프게 튀지 않도록 더 천천히 다시 그린다
+  const isMock = seconds.source === "mock" || seconds.hello?.source === "mock";
+  const { lastFrame } = useLiveFrames(isMock ? 700 : 200);
   const layout = seconds.hello?.layout ?? DEFAULT_SENSOR_LAYOUT;
   const grid = layout.seat;
   // 실제 방석 배치는 의자 정면에서 본 모습이라 위가 뒤다(seatWiring.ts)

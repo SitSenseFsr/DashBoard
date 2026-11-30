@@ -37,7 +37,7 @@ import {
   placeArms,
   type Hands,
 } from "./avatarMotion";
-import { buildDesk, updateDesk } from "./desk";
+import { buildDesk, disposeDesk, updateDesk } from "./desk";
 import { CHAIN, CROSS_POSES, LEG_BONES, POSES, SEAT, type Pose } from "./poses";
 import { AVATAR_COLORS, useAvatarColor, useBaselineGhost, useDesk, useSceneQuality, type SceneQuality } from "./quality";
 
@@ -1297,6 +1297,7 @@ function createScene(
           mats.forEach((m) => m.dispose());
         }
       });
+      disposeDesk(desk);
       heatTex.dispose();
       renderer.dispose();
       renderer.domElement.remove();
