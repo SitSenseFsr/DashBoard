@@ -9,14 +9,14 @@ import { ALGORITHM_NAMES, parseModelId } from "./elements";
 type ModelLike = { id: string; name: string; kind?: string; needsBaseline?: boolean };
 
 /**
- * 화면에 보일 모델 이름. 학습 모델 폴더 `Nd-v3`는 "네오디뮴 v3"(원소 하나가 알고리즘 하나, 버전은 다시 학습한 차례),
+ * 화면에 보일 모델 이름. 학습 모델 폴더 `Nd-v3`는 "네오디뮴 3.0"(원소 하나가 알고리즘 하나, 버전은 다시 학습한 차례),
  * 규칙은 "Rule-base"다.
  */
 export function modelLabel(m: ModelLike | null | undefined): string | null {
   if (!m) return null;
   if (m.id === "rules" || m.name === "rules") return "Rule-base";
   const n = parseModelId(m.id);
-  return n.version === null ? n.label : `${n.label} v${n.version}`;
+  return n.version === null ? n.label : `${n.label} ${n.version}`;
 }
 
 /** 기준 자세(Baseline) 없이 앉자마자 판단하는 모델인가. 옛 서버는 이 값을 안 보내므로 필요하다고 본다 */
@@ -52,7 +52,7 @@ function families(list: readonly ModelRecord[]): Family[] {
   }
   const best = (f: Family) => Math.max(...f.versions.map((m) => m.evaluation?.accuracy ?? 0));
   for (const f of by.values()) {
-    f.versions.sort((a, b) => (parseModelId(a.id).version ?? 0) - (parseModelId(b.id).version ?? 0) || a.id.localeCompare(b.id));
+    f.versions.sort((a, b) => parseModelId(a.id).rank - parseModelId(b.id).rank || a.id.localeCompare(b.id));
   }
   return [...by.values()].sort((a, b) => best(b) - best(a) || a.label.localeCompare(b.label));
 }
@@ -66,7 +66,7 @@ function sharedTestSize(list: readonly ModelRecord[]): number | null {
 
 /**
  * 자세를 판단할 분류기 고르기(채팅 앱의 모델 고르기처럼). 서버가 학습 모델을 읽었을 때(`--models-dir`)만 보인다.
- * 줄 하나가 알고리즘 하나(원소 이름)이고, 그 안의 칩이 버전이다. 칩에는 시험 정확도를, 기준 자세 없이 판단하는
+ * 줄 하나가 알고리즘 하나(원소 이름)이고, 그 안의 칩이 버전이다. 칩(버전 3.0 등)에는 시험 정확도를, 기준 자세 없이 판단하는
  * 버전에는 번개 표시를 단다. 고른 버전의 자세한 설명은 그 줄 아래에 보인다.
  * 고르면 서버가 다음 1초부터 그 분류기로 판단하고, 판단 5개가 모일 때까지 자세 표시가 잠깐 비었다가 돌아온다.
  */
@@ -170,7 +170,7 @@ export function ModelPicker() {
                         } ${m.id === bestId && !on ? "border-success/60" : ""}`}
                       >
                         {baselineFree(m) ? <Zap size={11} className={on ? "" : "text-warning"} aria-hidden /> : null}
-                        {v === null ? "기본" : `v${v}`}
+                        {v ?? "기본"}
                         {m.evaluation ? <span className={on ? "opacity-80" : "text-muted"}>{pct(m.evaluation.accuracy)}</span> : null}
                         {busy === m.id ? <span className="opacity-70">…</span> : null}
                       </button>
