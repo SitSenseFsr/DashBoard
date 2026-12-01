@@ -66,6 +66,12 @@ const BACK_DEADBAND = 0.08;
  */
 const SHOW_ENTER = 0.5;
 const SHOW_LEAVE = 0.3;
+/**
+ * 새 기울기 자세는 이만큼 이어져야 카드에 보인다. 다리를 꼬거나 풀 때는 허벅지가 들리는 것이 꼬기로 잡히기 전에
+ * 잠깐 기울기로 보인다(12/1 녹화 재생: 1~2초 "뒤로 기댔어요"·"옆으로 기울었어요"). 다리 꼬기가 바뀌면 다시 센다.
+ * 바른 자세로 돌아오는 것과 다리 꼬기는 바로 보인다.
+ */
+const POSTURE_HOLD_MS = 1500;
 const DEVIATING: readonly PostureId[] = ["P1", "P2", "P3", "P4", "P5"];
 
 const NEUTRAL: PostureWeights = { P0: 1, P1: 0, P2: 0, P3: 0, P4: 0, P5: 0 };
@@ -261,6 +267,7 @@ export class AvatarSignal {
   private back: Balance = { lr: 0, fb: 0 };
   private cross = 0;
   private shown: { posture: PostureId; crossSide: 1 | 0 | -1; since: number } | null = null;
+  private pending: { posture: PostureId; since: number } | null = null;
   private settle: { lr: number; fb: number; cells: number[]; back: number[]; n: number; from: number; until: number } | null = null;
   private prevT: number | null = null;
   private prevCrossT: number | null = null;
@@ -272,13 +279,24 @@ export class AvatarSignal {
     this.prevCrossT = null;
     this.cross = 0;
     this.shown = null;
+    this.pending = null;
   }
 
   /** 아바타 움직임에 카드에 보일 자세와 그 지속 시작 시각을 붙인다 */
   private withShown(weights: PostureWeights, cross: number, t: number): AvatarMotion {
     const prev = this.shown ?? { posture: "P0" as PostureId, crossSide: 0 as const, since: t };
-    const posture = shownPosture(weights, prev.posture);
     const crossSide = shownCross(cross, prev.crossSide);
+    const candidate = shownPosture(weights, prev.posture);
+    let posture = prev.posture;
+    if (candidate === prev.posture || candidate === "P0") {
+      posture = candidate;
+      this.pending = null;
+    } else {
+      if (!this.pending || this.pending.posture !== candidate || crossSide !== prev.crossSide) {
+        this.pending = { posture: candidate, since: t };
+      }
+      if (t - this.pending.since >= POSTURE_HOLD_MS) posture = candidate;
+    }
     const since = posture === prev.posture && crossSide === prev.crossSide ? prev.since : t;
     this.shown = { posture, crossSide, since };
     return { weights, cross, posture, crossSide, since, t };
@@ -335,8 +353,11 @@ export class AvatarSignal {
     for (let k = 0; k < ref.cells.length; k++) ref.cells[k] += a * ((v[k] ?? 0) - ref.cells[k]);
     for (let k = 0; k < ref.back.length; k++) ref.back[k] += a * ((bv[k] ?? 0) - ref.back[k]);
     // 다리를 꼰 만큼 허벅지(앞쪽) 변화를 기울기에서 뺀다. 비율 신호는 앞 무게가 통째로 바뀌므로 그만큼 줄인다
-    const thigh = 1 - Math.min(1, Math.abs(cross));
-    const u = unloadLean(v, ref.cells, rows, cols, cross);
+    // 꼬는 순간에는 부드럽게 한 cross가 아직 작아서 허벅지가 들린 것이 먼저 기울기로 보인다(12/1 녹화 재생: 꼬고 1~2.5초
+    // "뒤로 기댔어요"·"옆으로 기울었어요"). 이번 frame이 더 꼬였으면 그 값으로 줄인다. 풀 때는 부드러운 값이 더 커서 그대로다
+    const crossNow = Math.abs(target) > Math.abs(cross) ? target : cross;
+    const thigh = 1 - Math.min(1, Math.abs(crossNow));
+    const u = unloadLean(v, ref.cells, rows, cols, crossNow);
     const b = 1 - Math.exp(-dt / LEAN_TAU_MS);
     this.lean.lr += b * (thigh * (lr - ref.balance.lr) - this.lean.lr);
     this.lean.fb += b * (thigh * (fb - ref.balance.fb) - this.lean.fb);
