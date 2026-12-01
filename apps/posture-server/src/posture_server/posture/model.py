@@ -213,7 +213,7 @@ def load_models(models_dir: Path, layout: SensorLayout) -> dict[str, Classifier]
     """Every usable artifact folder under ``models_dir``, by id. Bad ones are logged and skipped."""
     found: dict[str, Classifier] = {}
     for folder in sorted(p for p in models_dir.iterdir() if p.is_dir()):
-        if not (folder / "model.joblib").is_file():
+        if not any((folder / f).is_file() for f in ("model.joblib", "model.npz")):
             continue
         try:
             found[folder.name] = load_model(folder, layout)

@@ -304,6 +304,13 @@ def test_a_heatmap_cnn_folder_loads_and_matches_a_plain_convolution(tmp_path):
     assert np.allclose(fast, _naive_conv(x, w["c1_w"], w["c1_b"]), atol=1e-4)
 
 
+def test_the_models_folder_scan_picks_up_cnn_folders(tmp_path):
+    make_cnn_artifact(tmp_path / "models" / "Pu-v1")
+    make_artifact(tmp_path / "models" / "tree-B")
+    found = load_models(tmp_path / "models", LAYOUT)
+    assert {k: c.info.kind for k, c in found.items()} == {"Pu-v1": "cnn", "tree-B": "sklearn"}
+
+
 def test_a_cnn_folder_with_a_wrong_shape_is_skipped(tmp_path):
     import numpy as np
 
