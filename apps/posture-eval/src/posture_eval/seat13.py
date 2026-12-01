@@ -2,7 +2,8 @@
 ``/ws/live``, augmentation of the training subjects, and a leave-one-subject-out test.
 
 A recording is the JSONL that a ws-live recorder writes: one ``frame`` message per line (20 Hz,
-``raw`` = 16 ADC channels) with a ``_label`` added, e.g. ``P0_upright`` or ``cross_R``.
+``raw`` = 16 ADC channels, or 32 with the backrest MUX) with a ``_label`` added, e.g.
+``P0_upright`` or ``cross_R``.
 
 Samples are 0.5 s windows (median of 10 frames). Features, per window:
 
@@ -78,13 +79,14 @@ Recording = dict[str, np.ndarray]  # recording label -> frames x 16 raw ADC
 
 
 def read_recording(path: Path) -> Recording:
-    """Frames per label from a ws-live JSONL recording. Labels outside CLASSES are skipped."""
+    """Frames per label from a ws-live JSONL recording. Labels outside CLASSES are skipped.
+    Only the seat MUX (C0~C15) is kept; 32-channel recordings also carry the backrest."""
     by: dict[str, list[list[float]]] = {}
     with path.open(encoding="utf-8") as f:
         for line in f:
             m = json.loads(line)
             if m.get("type") == "frame" and m.get("_label") in CLASSES:
-                by.setdefault(m["_label"], []).append([float(x) for x in m["raw"]])
+                by.setdefault(m["_label"], []).append([float(x) for x in m["raw"][:16]])
     if "P0_upright" not in by:
         raise ValueError(f"{path}: no P0_upright frames (needed for the reference)")
     return {k: np.asarray(v) for k, v in by.items()}

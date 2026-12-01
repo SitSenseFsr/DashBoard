@@ -204,3 +204,21 @@ def test_cli_seat13_report_tests_unseen_people_and_writes_no_paths(tmp_path):
     t = json.loads(text)["transfer"]
     assert t["testedOn"] == ["S2"] and t["fewerPeople"] > 0.9
     assert str(tmp_path) not in text and "real-name" not in text
+
+
+def test_read_recording_keeps_the_seat_channels_of_32_channel_frames(tmp_path):
+    path = tmp_path / "s32.jsonl"
+    with path.open("w", encoding="utf-8") as f:
+        frame = {"type": "frame", "raw": list(range(32)), "_label": "P0_upright"}
+        f.write(json.dumps(frame) + "\n")
+    rec = read_recording(path)
+    np.testing.assert_array_equal(rec["P0_upright"], [list(range(16))])
+
+
+def test_record_take_flags_missing_frames_and_standing():
+    from posture_eval.seat13_record import POSTURES, Take
+
+    assert POSTURES[0][0] == "P0_upright"  # the reference comes from the first upright seconds
+    assert Take(frames=200, seconds=10, seated_seconds=10).problems(10) == []
+    problems = Take(frames=100, seconds=10, seated_seconds=8).problems(10)
+    assert len(problems) == 2
