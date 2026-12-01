@@ -4,14 +4,17 @@ import { Check, ChevronDown, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLiveSeconds } from "@/api/live";
 import { useApi, useQuery, type ModelRecord } from "@/api/rest";
+import { ELEMENT_NAMES, elementSymbol } from "./elements";
 
 /**
- * 화면에 보일 모델 이름. 학습 모델은 서버 모델 폴더 이름(id, 예: Cu8)이고, 규칙은 "기본 규칙"이다.
- * 같은 알고리즘(Random Forest)을 데이터 양만 바꿔 여러 개 학습하므로 알고리즘 이름이 아니라 폴더 이름으로 구분한다.
+ * 화면에 보일 모델 이름. 학습 모델은 서버 모델 폴더 이름(id)이고, 폴더 이름이 원소 기호(예: Au)면 한국어 원소 이름(금)으로 보인다.
+ * 규칙은 "기본 규칙"이다. 같은 알고리즘(Random Forest)을 데이터 양만 바꿔 여러 개 학습하므로 알고리즘 이름이 아니라 폴더 이름으로 구분한다.
  */
 export function modelLabel(m: { id: string; name: string } | null | undefined): string | null {
   if (!m) return null;
-  return m.id === "rules" || m.name === "rules" ? "기본 규칙" : m.id;
+  if (m.id === "rules" || m.name === "rules") return "기본 규칙";
+  const symbol = elementSymbol(m.id);
+  return symbol ? ELEMENT_NAMES[symbol]! : m.id;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -127,6 +130,7 @@ export function ModelPicker() {
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex items-center gap-1.5">
                     <span className="text-[14px] font-semibold text-heading">{modelLabel(m)}</span>
+                    {elementSymbol(m.id) ? <span className="font-mono text-[11px] text-muted">{m.id}</span> : null}
                     {best?.id === m.id ? (
                       <span className="flex items-center gap-0.5 rounded-full bg-chip px-1.5 py-px text-[10px] font-medium text-body">
                         <Sparkles size={10} aria-hidden />
