@@ -12,6 +12,7 @@ const NAV = [
   { href: "/", label: "실시간" },
   { href: "/calibration", label: "기준 자세" },
   { href: "/model", label: "분류 모델" },
+  { href: "/record", label: "데이터 수집" },
   { href: "/settings", label: "설정" },
 ] as const;
 
