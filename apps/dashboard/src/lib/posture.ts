@@ -1,4 +1,4 @@
-import { POSTURE_IDS, POSTURE_LABELS, type PostureId } from "@/api/live/types";
+import { LEG_CROSS_LABELS, type LegCrossId, type ModelClassId, POSTURE_IDS, POSTURE_LABELS, type PostureId } from "@/api/live/types";
 
 export { POSTURE_IDS, POSTURE_LABELS };
 export type { PostureId };
@@ -15,6 +15,19 @@ export const POSTURE_COLORS: Record<PostureId, string> = {
 
 /** 좁은 칸에 쓰는 짧은 자세 이름 */
 export const POSTURE_SHORT: Record<PostureId, string> = { P0: "기준", P1: "전방", P2: "후방", P3: "좌측", P4: "우측", P5: "구부정" };
+
+/** 다리 꼬기 판단(XR/XL)의 확률 막대 색과 짧은 이름 */
+export const LEG_CROSS_COLORS: Record<LegCrossId, string> = { XR: "#2E9BA6", XL: "#A6782E" };
+export const LEG_CROSS_SHORT: Record<LegCrossId, string> = { XR: "오른다리", XL: "왼다리" };
+
+/** 분류기 판단 하나의 이름(자세 또는 다리 꼬기) */
+export function modelClassLabel(id: ModelClassId): string {
+  return isLegCross(id) ? LEG_CROSS_LABELS[id] : POSTURE_LABELS[id];
+}
+
+export function isLegCross(id: ModelClassId): id is LegCrossId {
+  return id === "XR" || id === "XL";
+}
 
 /** 미착석(자세가 아니라 seated=false) */
 export const AWAY_COLOR = "#3A3F45";

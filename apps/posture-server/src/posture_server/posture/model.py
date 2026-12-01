@@ -24,7 +24,10 @@ log = logging.getLogger(__name__)
 
 RULES_ID = "rules"
 MODEL_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-POSTURE_IDS = ("P0", "P1", "P2", "P3", "P4", "P5")
+# P0..P5 (상세설계서 4.1 표 8), and leg crossing from the 13-sensor seat models
+# (posture-eval seat13): XR = right leg over the left, XL = left over the right.
+# Like P1..P5 they count as deviation.
+POSTURE_IDS = ("P0", "P1", "P2", "P3", "P4", "P5", "XR", "XL")
 
 
 @dataclass(frozen=True)

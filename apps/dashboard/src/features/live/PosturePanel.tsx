@@ -1,8 +1,8 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { type Inference, isPostureId, POSTURE_IDS, type PostureId, type ReplayNote } from "@/api/live/types";
-import { POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
+import { type Inference, isPostureId, LEG_CROSS_IDS, type ModelClassId, POSTURE_IDS, type PostureId, type ReplayNote } from "@/api/live/types";
+import { isLegCross, LEG_CROSS_COLORS, LEG_CROSS_SHORT, modelClassLabel, POSTURE_COLORS, POSTURE_SHORT } from "@/lib/posture";
 import type { PostureWeights } from "@/lib/postureBlend";
 import { legCrossWords, POSTURE_WORDS } from "@/lib/postureWords";
 import type { ControlMode } from "./DevToolsPanel";
@@ -59,6 +59,12 @@ export function PosturePanel(p: PosturePanelProps) {
           <p className="text-[24px] font-bold leading-8 text-heading">{words ? words.state : p.title}</p>
           {cross && !crossOnly ? <p className="mt-1 text-[14px] font-medium text-body">{cross.note}</p> : null}
           <p className="mt-1 text-[13px] text-muted">{p.meta}</p>
+          {proba && p.inference ? (
+            <p className="mt-1 text-[13px] text-body">
+              {p.modelName ?? p.inference.modelId} 판단 · <b className="font-medium text-heading">{modelClassLabel(p.inference.prediction)}</b>{" "}
+              {Math.round((proba[p.inference.prediction] ?? 0) * 100)}%
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -77,15 +83,18 @@ export function PosturePanel(p: PosturePanelProps) {
           {proba ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-[12px] text-muted">이번 1초의 자세별 확률{p.modelName ? ` · ${p.modelName}` : ""}</span>
-              {POSTURE_IDS.filter((id) => proba[id] !== undefined).map((id) => {
+              {([...POSTURE_IDS, ...LEG_CROSS_IDS] as ModelClassId[]).filter((id) => proba[id] !== undefined).map((id) => {
                 const v = proba[id] ?? 0;
                 return (
                   <div key={id} className="grid grid-cols-[84px_minmax(0,1fr)_40px] items-center gap-2 text-[12px] text-body">
                     <span>
-                      <b className="font-mono font-medium text-heading">{id}</b> {POSTURE_SHORT[id]}
+                      <b className="font-mono font-medium text-heading">{id}</b> {isLegCross(id) ? LEG_CROSS_SHORT[id] : POSTURE_SHORT[id]}
                     </span>
                     <div className="h-1.5 overflow-hidden rounded-full bg-track">
-                      <span className="block h-full rounded-full transition-[width] duration-200" style={{ width: `${Math.round(v * 100)}%`, background: POSTURE_COLORS[id] }} />
+                      <span
+                        className="block h-full rounded-full transition-[width] duration-200"
+                        style={{ width: `${Math.round(v * 100)}%`, background: isLegCross(id) ? LEG_CROSS_COLORS[id] : POSTURE_COLORS[id] }}
+                      />
                     </div>
                     <b className="text-right font-mono font-medium text-heading">{Math.round(v * 100)}%</b>
                   </div>

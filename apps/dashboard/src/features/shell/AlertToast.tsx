@@ -30,14 +30,14 @@ export function AlertToast() {
     const base = "SitSense 대시보드";
     document.title = active ? "⚠ 자세 알림 · " + base : base;
     if (active && !wasActive.current && typeof Notification !== "undefined" && Notification.permission === "granted") {
-      const { title, tip } = alertSentence(alert?.postureId, thresholdOf(hello?.alert.thresholdMs));
+      const { title, tip } = alertSentence(alert?.postureId, thresholdOf(hello?.alert.thresholdMs), alert?.legCross);
       new Notification("SitSense 자세 알림", { body: `${title}. ${tip}.` });
     }
     wasActive.current = active;
-  }, [active, alert?.postureId, hello?.alert.thresholdMs]);
+  }, [active, alert?.postureId, alert?.legCross, hello?.alert.thresholdMs]);
 
   if (!active || !alert) return null;
-  const { title, tip } = alertSentence(alert.postureId, thresholdOf(hello?.alert.thresholdMs));
+  const { title, tip } = alertSentence(alert.postureId, thresholdOf(hello?.alert.thresholdMs), alert.legCross);
   const deviationMs = lastSecond?.posture?.deviationMs ?? 0;
 
   return (
