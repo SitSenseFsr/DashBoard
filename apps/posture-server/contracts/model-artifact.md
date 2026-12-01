@@ -15,6 +15,8 @@
 
 `posture-eval export --model all --out <models-dir>`가 이 구성을 한 번에 만든다.
 
+히트맵 CNN(`posture-eval seat13-cnn --export`)은 `model.joblib` 대신 `model.npz`를 둔다. 좌판 값을 히트맵으로 펼치는 연산자(`heatmap`, 픽셀 × 센서)와 가중치 배열만 들어 있고, `meta.json`의 `arch`(지금은 `heatmap-cnn-1`)가 망 구조를 정한다. 서버는 pickle 없이 numpy로 읽고 계산한다(`posture/cnn.py`). 목록의 `kind`는 `cnn`이다.
+
 `joblib` 파일을 읽으면 그 안의 코드가 실행된다. 직접 만든 폴더만 지정한다. 모델 파일은 참가자 데이터로 학습한 것이므로 저장소에 올리지 않는다.
 
 ## meta.json

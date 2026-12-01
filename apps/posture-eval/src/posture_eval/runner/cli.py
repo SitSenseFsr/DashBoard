@@ -1,7 +1,8 @@
 """``posture-eval`` command line: ``run`` a protocol, ``export`` a model artifact, ``augment``
 a measured-seconds CSV into body-weight variants, ``seat13`` a leave-one-subject-out test on
 13-sensor ws-live recordings with training-set augmentation, ``seat13-report`` the dashboard's
-summary JSON of those results."""
+summary JSON of those results, ``seat13-cnn`` a heatmap CNN trained on some subjects and tested
+on others (optionally exported for posture-server)."""
 
 from __future__ import annotations
 
@@ -107,6 +108,22 @@ def build_parser() -> argparse.ArgumentParser:
     export13.add_argument("--subjects", help="comma-separated anonymous IDs it was trained on")
     export13.add_argument("--layout", type=Path, help="sensor layout (default: seat13 seed)")
 
+    cnn = sub.add_parser(
+        "seat13-cnn",
+        help="heatmap CNN on 13-sensor recordings: train on some subjects, test on --test "
+        "(needs the cnn group: uv run --group cnn)",
+    )
+    cnn.add_argument("--rec", action="append", required=True, metavar="ID=PATH",
+                     help="one subject's recording (JSONL with _label); use an anonymous ID")
+    cnn.add_argument("--test", required=True, help="comma-separated IDs kept out of training")
+    cnn.add_argument("--input-config", default="A", choices=["A", "B", "C"],
+                     help="A: values only (no Baseline), C: values and change from upright")
+    cnn.add_argument("--epochs", type=int, default=30)
+    cnn.add_argument("--no-augment", action="store_true", help="train on real data only")
+    cnn.add_argument("--seed", type=int, default=a.seed)
+    cnn.add_argument("--out", type=Path, help="write the test results as JSON")
+    cnn.add_argument("--export", type=Path, help="posture-server model folder to create")
+
     report = sub.add_parser(
         "seat13-report",
         help="one JSON of seat13 results for the dashboard (anonymous IDs and aggregates only)",
@@ -201,6 +218,59 @@ def run_seat13(args: argparse.Namespace) -> None:
         print(f"model trained on all {len(recordings)} subjects ({n_train} samples): {args.save}")
 
 
+def run_seat13_cnn(args: argparse.Namespace) -> None:
+    import numpy as np
+    from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
+
+    from posture_eval import seat13_cnn as cnn
+    from posture_eval.seat13 import augment_subject, samples
+
+    paths = parse_recs(args.rec)
+    test = args.test.split(",")
+    unknown = [s for s in test if s not in paths]
+    if unknown:
+        raise ValueError(f"--test IDs {unknown} have no --rec")
+    train_ids = [s for s in paths if s not in test]
+    recordings = {s: read_recording(p) for s, p in paths.items()}
+    augment = None if args.no_augment else Seat13Augment(seed=args.seed)
+    layout = cnn.default_layout()
+    op = cnn.heatmap_operator(layout)
+    parts = [
+        samples(c)
+        for s in train_ids
+        for c in (augment_subject(recordings[s], augment) if augment else [recordings[s]])
+    ]
+    images = cnn.to_images(np.vstack([x for x, _ in parts]), op, args.input_config)
+    labels = [c for _, ys in parts for c in ys]
+    params, classes = cnn.train(images, labels, epochs=args.epochs, seed=args.seed)
+    folds = []
+    for s in test:
+        x, y = samples(recordings[s])
+        pred = cnn.predict(params, classes, cnn.to_images(x, op, args.input_config))
+        present = [c for c in CLASS_ORDER if c in set(y)]
+        folds.append({
+            "held_out": s, "model": "cnn", "n_train": len(labels), "n_test": len(y),
+            "accuracy": float(accuracy_score(y, pred)),
+            "macro_f1": float(f1_score(y, pred, labels=present, average="macro")),
+            "confusion_matrix": confusion_matrix(y, pred, labels=CLASS_ORDER).tolist(),
+        })
+        print(f"{s:<8} accuracy {folds[-1]['accuracy']:.3f}  macro_f1 {folds[-1]['macro_f1']:.3f}")
+    run = {"classes": CLASS_ORDER, "input_config": args.input_config, "folds": folds}
+    print(f"mean     accuracy {np.mean([f['accuracy'] for f in folds]):.3f}")
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(run, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"saved: {args.out}")
+    if args.export:
+        from posture_eval.seat13_export import loso_evaluation
+
+        evaluation = {**loso_evaluation(run, "cnn"), "method": "holdout"}
+        out = cnn.export(params, classes, op, args.export, input_config=args.input_config,
+                         layout=layout, subjects=train_ids, n_train=len(labels),
+                         evaluation=evaluation)
+        print(f"exported: {out}")
+
+
 def run_augment(args: argparse.Namespace) -> None:
     params = AugmentParams(
         ref_weight=args.ref_weight,
@@ -234,6 +304,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.command == "seat13-report":
             run_seat13_report(args)
+            return
+        if args.command == "seat13-cnn":
+            run_seat13_cnn(args)
             return
         dataset = load_dataset(args.manifest)
         if args.command == "run":

@@ -16,6 +16,7 @@ from typing import Any, Protocol
 
 from posture_server.baseline.model import Baseline
 from posture_server.features.vector import feature_row
+from posture_server.posture.cnn import ARCHS, HeatmapCnn
 from posture_server.posture.rules import classify
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.layout import SensorLayout
@@ -44,7 +45,7 @@ class Evaluation:
 @dataclass(frozen=True)
 class ModelInfo:
     id: str  # "rules", or the artifact folder name
-    kind: str  # "rules" | "sklearn"
+    kind: str  # "rules" | "sklearn" | "cnn"
     name: str  # "rules", "random_forest", "svm", ...
     input_config: str | None = None  # "A" | "B" | "C"
     n_features: int | None = None
@@ -144,9 +145,11 @@ def _evaluation(meta: dict[str, Any]) -> Evaluation | None:
 
 
 def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
-    """Read ``model.joblib`` + ``meta.json``. Raises ValueError when the server cannot use it.
+    """Read ``model.joblib`` (or a heatmap CNN's ``model.npz``) + ``meta.json``. Raises
+    ValueError when the server cannot use it.
 
     ``joblib.load`` runs code from the file: only point the server at folders you made.
+    ``model.npz`` holds plain arrays and is read without pickle (posture/cnn.py).
     """
     import joblib
     import sklearn
@@ -165,21 +168,24 @@ def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
     unknown = sorted(set(classes) - set(POSTURE_IDS))
     if not classes or unknown:
         raise ValueError(f"classes must be posture ids {POSTURE_IDS}, got {classes}")
-    trained_with = meta.get("sklearn_version")
-    if trained_with != sklearn.__version__:
-        log.warning(
-            "model %s was saved with scikit-learn %s, this server has %s",
-            folder.name,
-            trained_with,
-            sklearn.__version__,
-        )
-    model = joblib.load(folder / "model.joblib")
+    if (folder / "model.npz").exists():
+        model: Any = _load_cnn(folder, meta, list(classes), len(columns))
+    else:
+        trained_with = meta.get("sklearn_version")
+        if trained_with != sklearn.__version__:
+            log.warning(
+                "model %s was saved with scikit-learn %s, this server has %s",
+                folder.name,
+                trained_with,
+                sklearn.__version__,
+            )
+        model = joblib.load(folder / "model.joblib")
     if [str(c) for c in getattr(model, "classes_", [])] != list(classes):
         raise ValueError("meta.json classes do not match the model")
     subjects = meta.get("trained_subjects")
     info = ModelInfo(
         id=folder.name,
-        kind="sklearn",
+        kind="cnn" if isinstance(model, HeatmapCnn) else "sklearn",
         name=str(meta.get("model", folder.name)),
         input_config=meta.get("input_config"),
         n_features=len(columns),
@@ -191,6 +197,16 @@ def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
         needs_baseline=any(c.startswith(("d_", "df")) for c in columns),
     )
     return SklearnClassifier(info, model, columns)
+
+
+def _load_cnn(folder: Path, meta: dict[str, Any], classes: list[str], n_columns: int) -> Any:
+    import numpy as np
+
+    if meta.get("arch") not in ARCHS:
+        raise ValueError(f"unknown CNN arch {meta.get('arch')!r}; this server knows {ARCHS}")
+    with np.load(folder / "model.npz", allow_pickle=False) as z:
+        arrays = {k: z[k] for k in z.files}
+    return HeatmapCnn(arrays, classes, n_columns)
 
 
 def load_models(models_dir: Path, layout: SensorLayout) -> dict[str, Classifier]:

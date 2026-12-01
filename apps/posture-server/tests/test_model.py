@@ -238,3 +238,75 @@ def test_without_a_baseline_only_a_baseline_free_model_judges(tmp_path):
     results = [monitor.on_second(T0 + 2000 + i * 1000, second(3200, 800)) for i in range(5)]
     assert results[0].inference.prediction == "P3"
     assert results[-1].posture == "P3"
+
+
+def make_cnn_artifact(folder, seed=0):
+    """A random heatmap CNN on the x_ columns (one channel, 8x8 heatmap)."""
+    import numpy as np
+
+    folder.mkdir(parents=True)
+    rng = np.random.default_rng(seed)
+    n, size = len(X_COLUMNS), 8
+    op = rng.random((size * size, n)).astype(np.float32)
+    op /= op.sum(axis=1, keepdims=True)
+    shapes = {
+        "c1_w": (4, 1, 3, 3),
+        "c1_b": (4,),
+        "c2_w": (4, 4, 3, 3),
+        "c2_b": (4,),
+        "c3_w": (6, 4, 3, 3),
+        "c3_b": (6,),
+        "f1_w": (5, 6 * 2 * 2),
+        "f1_b": (5,),
+        "f2_w": (2, 5),
+        "f2_b": (2,),
+    }
+    weights = {k: rng.normal(size=v).astype(np.float32) for k, v in shapes.items()}
+    np.savez(folder / "model.npz", heatmap=op, **weights)
+    meta = {
+        "model": "cnn",
+        "arch": "heatmap-cnn-1",
+        "input_config": "A",
+        "feature_columns": X_COLUMNS,
+        "classes": ["P0", "P3"],
+    }
+    (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return folder, op, weights
+
+
+def _naive_conv(x, w, b):
+    import numpy as np
+
+    n, c, h, wd = x.shape
+    xp = np.pad(x, ((0, 0), (0, 0), (1, 1), (1, 1)))
+    out = np.zeros((n, w.shape[0], h, wd))
+    for o in range(w.shape[0]):
+        for i in range(h):
+            for j in range(wd):
+                out[:, o, i, j] = (xp[:, :, i : i + 3, j : j + 3] * w[o]).sum(axis=(1, 2, 3)) + b[o]
+    return out
+
+
+def test_a_heatmap_cnn_folder_loads_and_matches_a_plain_convolution(tmp_path):
+    import numpy as np
+
+    from posture_server.posture import cnn
+
+    folder, op, w = make_cnn_artifact(tmp_path / "Pu-v1")
+    clf = load_model(folder, LAYOUT)
+    assert (clf.info.kind, clf.info.name, clf.info.needs_baseline) == ("cnn", "cnn", False)
+    r = clf.infer(second(3200, 800), None, LAYOUT)
+    assert r is not None and set(r.proba) == {"P0", "P3"}
+    assert abs(sum(r.proba.values()) - 1) < 1e-5
+
+    x = np.random.default_rng(1).random((3, 1, 8, 8)).astype(np.float32)
+    fast = cnn._conv(x, w["c1_w"], w["c1_b"])
+    assert np.allclose(fast, _naive_conv(x, w["c1_w"], w["c1_b"]), atol=1e-4)
+
+
+def test_a_cnn_folder_with_a_wrong_shape_is_skipped(tmp_path):
+    import numpy as np
+
+    folder, op, w = make_cnn_artifact(tmp_path / "models" / "Pu-v1")
+    np.savez(folder / "model.npz", heatmap=op[:, :5], **w)  # 5 sensors, meta has 13 columns
+    assert load_models(folder.parent, LAYOUT) == {}
