@@ -1,6 +1,6 @@
 "use client";
 
-import { rotateSeat180 } from "@/api/live/seatWiring";
+import { flipRows } from "@/api/live/seatWiring";
 import { ChevronDown } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import type { Balance, CenterOfPressure, SensorGrid } from "@/api/live/types";
@@ -131,7 +131,7 @@ export function PressureMapPanel({
   back?: SensorGrid;
   norm: readonly number[] | null;
   cop: CenterOfPressure | null;
-  /** 의자 정면에서 본 모습으로 그린다(실제 ESP32 방석) */
+  /** 실제 ESP32 방석: 위가 뒤인 앉은 사람 시점으로 그린다 */
   fromFront?: boolean;
 }) {
   const [view, setView] = useMapView();
@@ -157,7 +157,7 @@ export function PressureMapPanel({
               <span className="text-[11px] text-muted">등판</span>
               {/* 좌판 칸과 같은 크기가 되게 폭을 좁혀 가운데에 둔다 */}
               <div className="mx-auto" style={{ width: `${Math.min(1, Math.max(0.4, back!.cols / grid.cols)) * 100}%` }}>
-                <BackHeatmap grid={back!} norm={norm} fromFront={fromFront} />
+                <BackHeatmap grid={back!} norm={norm} />
               </div>
               <span className="text-[11px] text-muted">좌판</span>
             </div>
@@ -165,7 +165,7 @@ export function PressureMapPanel({
           <SeatHeatmap grid={grid} norm={norm} mode="interp" cop={cop} fromFront={fromFront} />
         </>
       ) : (
-        <PressureSurface grid={fromFront ? rotateSeat180(grid) : grid} norm={norm} />
+        <PressureSurface grid={fromFront ? flipRows(grid) : grid} norm={norm} />
       )}
       <HeatLegend />
     </Panel>

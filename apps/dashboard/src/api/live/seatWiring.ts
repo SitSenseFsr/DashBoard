@@ -1,7 +1,7 @@
 import type { HelloMessage, SensorGrid } from "./types";
 
 /**
- * 실제 ESP32 방석의 좌판 배선 순서를 의자 **정면에서 본** 모습으로 적은 것(센서 값 카드·압력 분포에 보이는 배치).
+ * 실제 ESP32 방석의 좌판 배선 순서를 의자 **정면에서 본** 모습으로 적은 것(화면에는 mirrorCols로 좌우를 뒤집어 앉은 사람 시점으로 그린다).
  * 위가 뒤(엉덩이 쪽), 왼쪽이 앉은 사람의 오른쪽이다.
  *
  *          뒤
@@ -65,10 +65,28 @@ export function withSerialSeatWiring(hello: HelloMessage): HelloMessage {
 }
 
 /**
- * 등판 격자(row 0 = 위, col 0 = 앉은 사람의 왼쪽)를 의자 정면에서 본 모습으로: 좌우만 뒤집는다(왼쪽 = 앉은 사람의 오른쪽).
+ * 격자의 좌우만 뒤집는다. 정면에서 본 좌판(store의 hello)을 화면에 그릴 때 앉은 사람 시점으로 바꾸는 데 쓴다.
+ *
+ * 화면(센서 값 카드, /sensors, 압력 분포)은 앉은 사람 시점으로 그린다: 위가 뒤(엉덩이·어깨 쪽), 왼쪽이 앉은 사람의 왼쪽.
+ * 13개 배치를 이 시점으로 보면 다음과 같다.
+ *
+ *              뒤
+ *       C0  C1  C3
+ *   C5              C8
+ *   C2      C14     C9
+ *   C4              C11
+ *   C7      C6      C12
+ *              앞
  */
-export function mirrorBack(grid: SensorGrid): SensorGrid {
+export function mirrorCols(grid: SensorGrid): SensorGrid {
   return { ...grid, sensors: grid.sensors.map((s) => ({ ...s, col: grid.cols - 1 - s.col })) };
+}
+
+/**
+ * 앉은 사람 기준 격자(row 0 = 앞)의 앞뒤만 뒤집어 위가 뒤인 앉은 사람 시점으로 그린다. 좌우는 그대로(왼쪽 = 앉은 사람의 왼쪽).
+ */
+export function flipRows(grid: SensorGrid): SensorGrid {
+  return { ...grid, sensors: grid.sensors.map((s) => ({ ...s, row: grid.rows - 1 - s.row })) };
 }
 
 /**

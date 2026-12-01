@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 import { DEFAULT_SENSOR_LAYOUT, useLiveFrames, useLiveSeconds } from "@/api/live";
-import { usesSerialSeatWiring } from "@/api/live/seatWiring";
+import { mirrorCols, usesSerialSeatWiring } from "@/api/live/seatWiring";
 import type { FrameMessage, SensorPosition } from "@/api/live/types";
 import { Sparkline } from "@/components/charts";
 import { HEAT_GRADIENT_CSS, heatColor } from "@/lib/heatColor";
@@ -81,8 +81,9 @@ export function SensorsPage() {
   const { source, connection, hello, status, lastSecond, url } = useLiveSeconds();
   const { frames, lastFrame } = useLiveFrames(100);
   const grid = (hello?.layout ?? DEFAULT_SENSOR_LAYOUT).seat;
-  // 실제 방석 배치는 의자 정면에서 본 모습이라 위가 뒤, 왼쪽이 앉은 사람의 오른쪽이다(seatWiring.ts)
+  // 실제 방석 배치는 의자 정면에서 본 모습(seatWiring.ts)이라 그릴 때 좌우만 뒤집어 앉은 사람 시점으로 보인다
   const fromFront = usesSerialSeatWiring(hello);
+  const shown = fromFront ? mirrorCols(grid) : grid;
 
   // 최솟값·최댓값은 초기화한 뒤로 받은 모든 프레임에서 잰다. 프레임 묶음이 바뀔 때 새 프레임(seq)만 더한다
   const [ext, setExt] = useState<Extremes>(EMPTY_EXTREMES);
@@ -115,8 +116,8 @@ export function SensorsPage() {
             ? { tone: "warning", text: "측정 파일 재생 중 · 실시간 센서 값이 아닙니다" }
             : { tone: "warning", text: "서버 샘플 착석자(--source mock) · 실제 센서 값이 아닙니다" };
 
-  const rows = Array.from({ length: grid.rows }, (_, r) =>
-    Array.from({ length: grid.cols }, (_, c) => grid.sensors.find((s) => s.row === r && s.col === c) ?? null),
+  const rows = Array.from({ length: shown.rows }, (_, r) =>
+    Array.from({ length: shown.cols }, (_, c) => shown.sensors.find((s) => s.row === r && s.col === c) ?? null),
   );
 
   return (
@@ -163,7 +164,7 @@ export function SensorsPage() {
       <div className="flex flex-col gap-2">
         <div className="text-center text-[12px] text-muted">{fromFront ? "뒤 (엉덩이 쪽)" : "앞 (무릎 쪽)"}</div>
         <div className="flex items-stretch gap-2">
-          <Side>{fromFront ? "오른쪽" : "왼쪽"}</Side>
+          <Side>왼쪽</Side>
           <div className="grid min-w-0 flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))` }}>
             {rows.flat().map((s, i) =>
               // 센서가 없는 칸(13개 배치의 빈자리)은 비워 둔다
@@ -186,7 +187,7 @@ export function SensorsPage() {
               ),
             )}
           </div>
-          <Side>{fromFront ? "왼쪽" : "오른쪽"}</Side>
+          <Side>오른쪽</Side>
         </div>
         <div className="text-center text-[12px] text-muted">{fromFront ? "앞 (무릎 쪽)" : "뒤 (엉덩이 쪽)"}</div>
       </div>
