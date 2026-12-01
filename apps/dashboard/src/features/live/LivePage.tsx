@@ -314,7 +314,7 @@ export function LivePage() {
   const frameDisplay = mode === "live" && !replayEntry;
   const liveNow = frameDisplay;
   // 아바타 움직임. 3D 뷰와 지금 자세 카드가 같은 값을 쓴다
-  const motion = useAvatarWeights(frameDisplay, lastSecond?.t ?? null, grid, view.seated);
+  const motion = useAvatarWeights(frameDisplay, lastSecond?.t ?? null, grid, view.seated, backGrid);
   // 실시간에서 아바타가 압력을 따르면 지금 자세 카드도 아바타가 보이는 자세를 그대로 보인다.
   // 서버 판단(최근 5초 다수결, 1초 단위)은 몇 초 늦고 기준 자세가 배치와 맞지 않으면 틀어져 아바타와 어긋났다
   const followAvatar = liveNow && !avatarFollowsPosture && view.seated && motion !== null;
