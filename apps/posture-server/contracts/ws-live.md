@@ -12,7 +12,7 @@
 
 ## 센서 채널과 위치
 
-현재 펌웨어(`seat-firmware/src/main.cpp`)는 MUX 1의 C0~C15(좌판)와 MUX 2의 C16~C31(등받이), 32채널을 보낸다. 서버는 배치 파일에 C16 이상인 센서가 있을 때만 32채널을 쓰고, 없으면 C0~C15만 쓴다(`hello.channelCount`). 좌판 13개 배치의 등받이 B01~B04는 채널이 정해지지 않아 아직 `null`이다. 채널과 센서 위치의 대응은 `seeds/sensor_layout.json`에 있고, 같은 내용이 `hello.layout`으로 전달된다.
+현재 펌웨어(`seat-firmware/src/main.cpp`)는 MUX 1의 C0~C15(좌판)와 MUX 2의 C16~C31(등받이), 32채널을 보낸다. 서버는 배치 파일에 C16 이상인 센서가 있을 때만 32채널을 쓰고, 없으면 C0~C15만 쓴다(`hello.channelCount`). 좌판 13개 배치의 등받이 B01~B04는 C16~C19다. 채널과 센서 위치의 대응은 `seeds/sensor_layout.json`에 있고, 같은 내용이 `hello.layout`으로 전달된다.
 
 - `C<k>` → `S<k+1>` (C0 = S01, …, C15 = S16).
 - 좌판 격자는 `row` 0~3, `col` 0~3. `row` 0이 앞(무릎 쪽), `col` 0이 앉은 사람의 왼쪽이다. S01이 앞줄 왼쪽, S04가 앞줄 오른쪽, S16이 뒷줄 오른쪽이다.
