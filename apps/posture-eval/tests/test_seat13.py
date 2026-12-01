@@ -222,3 +222,25 @@ def test_record_take_flags_missing_frames_and_standing():
     assert Take(frames=200, seconds=10, seated_seconds=10).problems(10) == []
     problems = Take(frames=100, seconds=10, seated_seconds=8).problems(10)
     assert len(problems) == 2
+
+
+def test_seat13_export_writes_a_server_model_folder(tmp_path):
+    from posture_eval.seat13 import fit_all, save_model
+    from posture_eval.seat13_export import export_seat13
+
+    est, n = fit_all({"S1": fake_recording(1)}, "random_forest", None, "C")
+    saved = tmp_path / "m.joblib"
+    save_model(est, saved, model="random_forest", input_config="C", n_subjects=1, n_train=n,
+               augment=None)
+    run = tmp_path / "run.json"
+    run.write_text(json.dumps({"classes": CLASS_ORDER, "folds": [
+        {"held_out": "S1", "model": "random_forest", "accuracy": 0.5, "macro_f1": 0.4,
+         "confusion_matrix": [[2 if i == j else 0 for j in range(7)] for i in range(7)]}]}))
+    out = export_seat13(saved, tmp_path / "Cu", loso_run=run, subjects=["U03"])
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert meta["feature_columns"][:2] == ["x_S01", "x_S02"]
+    assert meta["feature_columns"][13] == "d_S01" and len(meta["feature_columns"]) == 26
+    assert "x_S11" not in meta["feature_columns"]  # C10 is not wired
+    assert set(meta["classes"]) <= set(CLASS_ORDER)
+    assert meta["evaluation"]["recall"]["P0"] == 1.0 and meta["trained_subjects"] == ["U03"]
+    assert (out / "model.joblib").is_file()

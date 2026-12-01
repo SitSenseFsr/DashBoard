@@ -97,6 +97,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="then train the first model on everyone and save it (joblib) for live use",
     )
 
+    export13 = sub.add_parser(
+        "seat13-export",
+        help="turn a seat13 --save model into a posture-server model folder (--models-dir)",
+    )
+    export13.add_argument("model", type=Path, help="seat13 --save joblib")
+    export13.add_argument("--out", type=Path, required=True, help="new folder; its name is the id")
+    export13.add_argument("--loso", type=Path, help="seat13 --out JSON for meta.json evaluation")
+    export13.add_argument("--subjects", help="comma-separated anonymous IDs it was trained on")
+    export13.add_argument("--layout", type=Path, help="sensor layout (default: seat13 seed)")
+
     report = sub.add_parser(
         "seat13-report",
         help="one JSON of seat13 results for the dashboard (anonymous IDs and aggregates only)",
@@ -212,6 +222,15 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.command == "seat13":
             run_seat13(args)
+            return
+        if args.command == "seat13-export":
+            from posture_eval.seat13_export import DEFAULT_LAYOUT, export_seat13
+
+            out = export_seat13(
+                args.model, args.out, layout_path=args.layout or DEFAULT_LAYOUT,
+                loso_run=args.loso, subjects=args.subjects.split(",") if args.subjects else None,
+            )
+            print(f"saved: {out}")
             return
         if args.command == "seat13-report":
             run_seat13_report(args)

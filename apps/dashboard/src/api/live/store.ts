@@ -9,6 +9,7 @@ import type {
   SecondMessage,
   StatusMessage,
 } from "./types";
+import { legCrossSide } from "./types";
 
 export const SECONDS_CAPACITY = 600;
 export const FRAMES_CAPACITY = 100;
@@ -136,12 +137,14 @@ export class LiveStore {
         this.work.status = message;
         this.dirtySeconds = true;
         break;
-      case "second":
-        this.work.lastSecond = message;
-        this.work.session = addSecond(this.work.session, message);
-        pushCapped(this.secondsBuf, message, SECONDS_CAPACITY);
+      case "second": {
+        const second = splitLegCross(message);
+        this.work.lastSecond = second;
+        this.work.session = addSecond(this.work.session, second);
+        pushCapped(this.secondsBuf, second, SECONDS_CAPACITY);
         this.dirtySeconds = true;
         break;
+      }
       case "calibration":
         this.work.calibration = message;
         this.dirtySeconds = true;
@@ -166,4 +169,16 @@ export class LiveStore {
       this.framesListeners.forEach((l) => l());
     }
   }
+}
+
+/** 서버가 다리 꼬기(XR/XL)로 확정한 자세·알림을 P0 + legCross로 바꾼다. 화면은 자세와 다리 꼬기를 따로 그린다 */
+export function splitLegCross(s: SecondMessage): SecondMessage {
+  const postureSide = legCrossSide(s.posture?.id);
+  const alertSide = legCrossSide(s.alert?.postureId);
+  if (!postureSide && !alertSide) return s;
+  return {
+    ...s,
+    posture: s.posture && postureSide ? { ...s.posture, id: "P0", legCross: postureSide } : s.posture,
+    alert: s.alert && alertSide ? { ...s.alert, postureId: "P0", legCross: alertSide } : s.alert,
+  };
 }

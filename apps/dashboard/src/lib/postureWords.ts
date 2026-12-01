@@ -52,7 +52,15 @@ export function postureChange(from: string, to: string): string {
 }
 
 /** 알림 문장: 무엇이, 얼마나 이어졌고, 무엇을 해 보면 되는지 */
-export function alertSentence(id: PostureId | null | undefined, thresholdSec: number): { title: string; tip: string } {
+export function alertSentence(
+  id: PostureId | null | undefined,
+  thresholdSec: number,
+  legCross?: 1 | -1,
+): { title: string; tip: string } {
+  if (legCross) {
+    const w = legCrossWords(legCross);
+    return { title: `${w.note.replace("꼬았어요", "꼰 채")} ${thresholdSec}초가 넘었어요`, tip: w.tip };
+  }
   if (!id || id === "P0") {
     return { title: `기준 자세에서 벗어난 채 ${thresholdSec}초가 넘었어요`, tip: "편하게 바로 앉아 보세요" };
   }

@@ -184,6 +184,33 @@ uv run seat13-live runs/seat13-rf.joblib          # posture-server /ws/live (기
 - 그다음 0.5초마다 자세를 판단하고, 최근 3개(1.5초)의 확률 평균이 가장 높은 자세를 보인다. 자세가 바뀔 때 새 줄로 쓴다.
 - 대시보드나 서버 판단(`inference`)에는 아직 연결하지 않았다. 서버 적용은 #125.
 
+### 서버로 내보내기(`seat13-export`)
+
+`seat13 --save` 모델을 posture-server 모델 폴더(`model.joblib` + `meta.json`)로 바꾼다. 폴더 이름이 모델 id다.
+
+```bash
+uv run posture-eval seat13-export runs/seat13-Cu.joblib --out ~/SitSense/models/Cu --loso runs/Cu-aug.json --subjects U03,U04,U05
+uv run --directory ../posture-server posture-server serve --serial-port /dev/cu.usbserial-0001 \
+  --layout seeds/sensor_layout_seat13.json --port-http 8001 --models-dir ~/SitSense/models --model Cu
+```
+
+- 열은 서버의 `x_<센서>`(그 1초 중앙값/4095)와 `d_<센서>`(그것 − 그 사용자의 기준 자세 평균)다. 학습의 0.5초 창·바른 자세 첫 3초 기준과 같은 양이라 채널을 센서 id로만 바꿔 붙인다. 그래서 서버에서 쓰려면 그 사용자의 **기준 자세(Calibration)가 있어야 한다.**
+- 자세 목록에 다리 꼬기 `XR`·`XL`이 들어간다. 서버는 P1~P5처럼 이탈로 세고, 대시보드는 자세 대신 다리 꼬기로 보인다.
+- `--loso`의 한 명 빼고 시험 결과가 `meta.json` `evaluation`(분류 모델 화면의 정확도)이 된다.
+
+### 2026-12-01 결과: Cu(등받이 붙인 뒤 3명, 자세 7개 × 10초)
+
+U03~U05가 등받이 센서를 붙인 뒤 다시 녹화했다(`/record`). 좌판 13채널만 쓴다. Random Forest·입력 C, 한 명 빼고 시험.
+
+| 설정 | U03 | U04 | U05 | 평균 |
+| --- | --- | --- | --- | --- |
+| 증강 없음 | 83% | 67% | 68% | 72.8% |
+| 전부 증강(seed 0) | 64% | 80% | 67% | 70.1% |
+
+- 자세별 재현율(전부 증강, 3명 합): 바른 자세 96, 앞 70, 뒤 52, 왼쪽 35, 오른쪽 70, 오른다리 꼬기 67, 왼다리 꼬기 100%.
+- 날짜를 넘어: 11/24 8명 모델은 12/1 세 명을 평균 67%, Cu는 11/24 8명을 평균 68%(U03~U05 85%, 처음 보는 U06~U10 34~100%) 맞혔다.
+- 서버용 모델 `Cu`는 세 명 전부(증강 포함 15,876개)로 학습했다.
+
 ### 대시보드 결과 파일(`seat13-report`)
 
 `seat13 --out` 결과와 적은 사람으로 학습해 저장한 모델(`--save`)을 읽어, 대시보드 분류 모델 화면(`/model`)이 그리는 JSON 하나를 쓴다. 집계는 여기서 다 하고 대시보드는 그리기만 한다.

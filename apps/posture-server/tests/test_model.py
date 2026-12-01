@@ -172,3 +172,11 @@ def test_a_failing_model_does_not_stop_the_stream(client):
     monitor.classifiers["tree-B"]._model = object()  # predict() is gone
     r = monitor.on_second(T0 + 1000, second(3200, 800))
     assert r.inference is None and r.posture is None
+
+
+def test_leg_cross_classes_load_and_have_labels(tmp_path):
+    clf = load_model(make_artifact(tmp_path / "cross", classes=("P0", "XR")), LAYOUT)
+    baseline = compute_baseline(1, [second(2000, 2000)] * 3, LAYOUT.seat)
+    assert clf.infer(second(3200, 800), baseline, LAYOUT).prediction == "XR"
+    assert messages.POSTURE_LABELS["XR"] == "오른다리 꼬기"
+    assert messages.POSTURE_LABELS["XL"] == "왼다리 꼬기"

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useLiveSeconds } from "@/api/live";
-import { isPostureId } from "@/api/live/types";
+import { isPostureId, LEG_CROSS_LABELS } from "@/api/live/types";
 import { POSTURE_WORDS } from "@/lib/postureWords";
 import { useApi, useQuery, type AlertMethod, type User } from "@/api/rest";
 import { GhostButton, NeedServer, PrimaryButton, Section } from "@/features/shell/Section";
@@ -66,7 +66,7 @@ export function SettingsPage() {
               <ul className="flex flex-col gap-1.5">
                 {alerts.data.map((a) => (
                   <li key={a.id} className="flex items-center justify-between gap-2 rounded-[10px] bg-page px-3 py-2 text-[13px]">
-                    <span className="text-heading">{isPostureId(a.postureId) ? POSTURE_WORDS[a.postureId].noun : a.postureId}</span>
+                    <span className="text-heading">{isPostureId(a.postureId) ? POSTURE_WORDS[a.postureId].noun : a.postureId === "XR" || a.postureId === "XL" ? LEG_CROSS_LABELS[a.postureId] : a.postureId}</span>
                     <span className="font-mono text-[12px] text-body">
                       {fmtTime(a.alertedAt)}
                       {a.resolvedAt ? ` ~ ${fmtTime(a.resolvedAt).split(" ").pop()}` : " · 아직 이어지는 중"}

@@ -341,7 +341,9 @@ export function LivePage() {
         : (view.serverPosture ?? (sim ? topPosture(sim) : null));
   const fromServer = mode === "live" && !followAvatar && view.serverPosture !== null;
   // 아바타가 다리를 꼬고 있으면 카드에도 보인다(직접 조작은 슬라이더 값)
-  const crossSide = !view.seated ? 0 : followAvatar ? motion.crossSide : mode === "manual" ? shownCross(sliders.cross, 0) : 0;
+  // 서버(학습 모델)가 다리 꼬기로 확정했으면 그쪽을 따른다
+  const serverCross = fromServer ? (lastSecond?.posture?.legCross ?? 0) : 0;
+  const crossSide = !view.seated ? 0 : followAvatar ? motion.crossSide : mode === "manual" ? shownCross(sliders.cross, 0) : serverCross;
   // 학습 모델이 이번 1초에 가장 높게 본 자세의 확률. 규칙이거나 리플레이 중이면 없다
   const liveProba = mode === "live" && !replayEntry ? (lastSecond?.inference?.proba ?? null) : null;
   const confidence = liveProba ? Math.max(0, ...Object.values(liveProba)) : null;

@@ -18,6 +18,21 @@ export const POSTURE_LABELS: Record<PostureId, string> = {
   P5: "구부정한 자세",
 };
 
+/**
+ * 다리 꼬기. 13개 좌판 학습 모델(posture-eval seat13)이 자세처럼 낸다: XR = 오른다리를 왼다리 위로, XL = 반대.
+ * 화면은 자세(P0~P5)와 다리 꼬기를 따로 보이므로 store가 second.posture·alert의 XR/XL을 P0 + legCross로 바꿔 둔다.
+ */
+export type LegCrossId = "XR" | "XL";
+export const LEG_CROSS_IDS: readonly LegCrossId[] = ["XR", "XL"];
+export const LEG_CROSS_LABELS: Record<LegCrossId, string> = { XR: "오른다리 꼬기", XL: "왼다리 꼬기" };
+/** 분류기가 낼 수 있는 판단 */
+export type ModelClassId = PostureId | LegCrossId;
+
+/** XR → 1(오른다리 위), XL → −1(왼다리 위), 나머지 0 */
+export function legCrossSide(id: unknown): 1 | -1 | 0 {
+  return id === "XR" ? 1 : id === "XL" ? -1 : 0;
+}
+
 export interface SensorPosition {
   id: string;
   /** frame.raw 인덱스(C<k>). 연결되지 않은 센서는 null */
@@ -97,9 +112,9 @@ export interface ModelEvaluation {
 /** 그 1초에 대한 분류기의 판단 그대로(다수결 전). posture는 이 판단 5개의 다수결이다 */
 export interface Inference {
   modelId: string;
-  prediction: PostureId;
-  /** 자세별 확률. 그 모델이 학습한 자세만 있다. 규칙은 null */
-  proba: Partial<Record<PostureId, number>> | null;
+  prediction: ModelClassId;
+  /** 자세별 확률. 그 모델이 학습한 자세(다리 꼬기 포함)만 있다. 규칙은 null */
+  proba: Partial<Record<ModelClassId, number>> | null;
 }
 
 /** 측정 CSV 재생일 때 그 1초에 재생한 참가자와 측정할 때 붙인 자세(정답). 참가자 사이 빈 의자면 posture가 null */
@@ -152,12 +167,16 @@ export interface PostureResult {
   label: string;
   /** 기준 자세(P0)를 벗어난 채 연속으로 유지된 시간. P0이거나 미착석이면 0 */
   deviationMs: number;
+  /** 서버가 다리 꼬기(XR/XL)로 확정했으면 1 = 오른다리 위, −1 = 왼다리 위. id는 P0으로 바꿔 둔다(store) */
+  legCross?: 1 | -1;
 }
 
 export interface AlertState {
   active: boolean;
   sinceMs: number | null;
   postureId: PostureId | null;
+  /** 다리 꼬기 알림이면 1 = 오른다리 위, −1 = 왼다리 위(postureId는 P0) */
+  legCross?: 1 | -1;
 }
 
 export interface SecondMessage {
