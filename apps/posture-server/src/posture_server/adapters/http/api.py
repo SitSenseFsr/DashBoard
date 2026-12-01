@@ -130,7 +130,7 @@ class EvaluationOut(Model):
 
 class ModelOut(Model):
     id: str = Field(description="`rules`(임시 규칙) 또는 모델 폴더 이름")
-    kind: Literal["rules", "sklearn"]
+    kind: Literal["rules", "sklearn", "cnn"]
     name: str
     input_config: Literal["A", "B", "C"] | None
     n_features: int | None

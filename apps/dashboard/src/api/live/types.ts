@@ -87,7 +87,7 @@ export interface HelloMessage {
 /** 자세 분류기. id가 "rules"면 임시 규칙, 그 밖에는 서버가 읽은 학습 모델 */
 export interface ModelSummary {
   id: string;
-  kind: "rules" | "sklearn";
+  kind: "rules" | "sklearn" | "cnn";
   /** "rules", "random_forest", "svm" ... */
   name: string;
   inputConfig: "A" | "B" | "C" | null;

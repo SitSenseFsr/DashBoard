@@ -481,7 +481,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "rules" | "sklearn";
+            kind: "rules" | "sklearn" | "cnn";
             /** Name */
             name: string;
             /** Inputconfig */

@@ -1764,7 +1764,8 @@
             "type": "string",
             "enum": [
               "rules",
-              "sklearn"
+              "sklearn",
+              "cnn"
             ],
             "title": "Kind"
           },

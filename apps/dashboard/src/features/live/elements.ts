@@ -19,6 +19,7 @@ export const ALGORITHM_NAMES: Readonly<Record<string, string>> = {
   knn: "KNN",
   logistic_regression: "Logistic Regression",
   decision_tree: "Decision Tree",
+  cnn: "CNN · 히트맵",
 };
 
 export interface ModelName {
