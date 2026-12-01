@@ -100,6 +100,17 @@ def test_reader_groups_seconds_into_labelled_trials(tmp_path):
     assert [(t.label, len(t.seconds)) for t in calibration_trials(trials[:3])] == [("P0", 4)]
 
 
+def test_reader_fills_the_back_mux_of_a_seat_only_file(tmp_path):
+    """A file recorded before the back MUX has C0..C15 only: C16..C31 read as 0."""
+    path = tmp_path / "measured.csv"
+    write_csv(path)
+    seat_only = read_measured(path)
+    with_back = read_measured(path, 32)
+    assert [t.seconds for t in with_back] == [
+        tuple(sec + (0,) * 16 for sec in t.seconds) for t in seat_only
+    ]
+
+
 @pytest.mark.parametrize(
     ("column", "value", "message"),
     [

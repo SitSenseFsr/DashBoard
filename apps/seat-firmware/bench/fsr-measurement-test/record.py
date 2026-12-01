@@ -25,7 +25,11 @@ BASE = Path(__file__).resolve().parent
 CHANNEL_COUNT = 16
 ADC_MAX = 4095
 # Same line format as seat-firmware/README.md "공개 인터페이스".
-FRAME_PATTERN = re.compile(b",".join(b"C" + str(k).encode() + rb":(\d+)" for k in range(CHANNEL_COUNT)))
+# 32채널 펌웨어(MUX 2 = C16~C31)의 프레임도 읽는다. 기록은 좌판 C0~C15만 한다
+FRAME_PATTERN = re.compile(
+    b",".join(b"C" + str(k).encode() + rb":(\d+)" for k in range(CHANNEL_COUNT))
+    + b"(?:" + b"".join(b",C" + str(k).encode() + rb":\d+" for k in range(CHANNEL_COUNT, 2 * CHANNEL_COUNT)) + b")?"
+)
 LABELS = ("P0", "P1", "P2", "P3", "P4", "P5")
 LABEL_NAMES = {
     "P0": "기준 자세",

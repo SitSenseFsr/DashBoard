@@ -16,7 +16,7 @@ import time
 import serial
 from serial.tools import list_ports
 
-from posture_server.adapters.serial.protocol import frame_pattern, parse_line
+from posture_server.adapters.serial.protocol import parse_frame
 from posture_server.adapters.source import STALE_AFTER_S, RawCallback, SerialState
 
 log = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ class SerialReader:
     def __init__(self, port: str | None = None, channel_count: int = 16) -> None:
         self.port = port  # None = autodetect
         self.state = SerialState("searching", None)
-        self._pattern = frame_pattern(channel_count)
+        self._channel_count = channel_count
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._on_raw: RawCallback | None = None
@@ -106,7 +106,7 @@ class SerialReader:
                     while b"\n" in buffer:
                         line, _, rest = buffer.partition(b"\n")
                         buffer = bytearray(rest)
-                        values = parse_line(line, self._pattern)
+                        values = parse_frame(line, self._channel_count)
                         if values is None:
                             continue
                         last_received = time.monotonic()

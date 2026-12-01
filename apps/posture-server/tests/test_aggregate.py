@@ -115,3 +115,11 @@ def test_light_second_not_seated():
     s = summarize_second([[20] * 16] * 20, SEAT, 16, 0.6)
     assert not s.seated
     assert s.cop is None
+
+
+def test_total_counts_seat_sensors_only():
+    """Back sensors and open MUX 2 inputs (C16..C31) are not weight on the seat."""
+    frames = [[2000] * 16 + [4095] * 16 for _ in range(20)]
+    s = summarize_second(frames, SEAT, 32, 0.6)
+    assert len(s.norm) == 32
+    assert s.total == pytest.approx(total(normalize([2000] * 16)))

@@ -14,7 +14,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from posture_server.baseline.calibration import CalibrationStatus
-from posture_server.cli.main import CHANNEL_COUNT
 from posture_server.collect.protocol import (
     MEASURE_SECONDS,
     PREP_SECONDS,
@@ -92,13 +91,14 @@ def realtime_seconds(
     wall_start_ms = int(time.time() * 1000)
     n = 0
     # FSR 접촉 불량(0)을 빈 값으로 다루고 직전 유효값으로 채운다(#85)
-    dropouts = DropoutFiller(CHANNEL_COUNT)
+    channel_count = layout.frame_channels()
+    dropouts = DropoutFiller(channel_count)
     while True:
         n += 1
         end = start + n
         time.sleep(max(0.0, end + SECOND_GRACE_S - time.monotonic()))
         raws = buffer.take(end - 1.0, end)
-        summary = summarize_second(raws, layout.seat, CHANNEL_COUNT, total_min, dropouts)
+        summary = summarize_second(raws, layout.seat, channel_count, total_min, dropouts)
         yield wall_start_ms + n * 1000, summary
 
 
@@ -167,7 +167,7 @@ def run(args: argparse.Namespace) -> None:
     if mock:
         from posture_server.adapters.mock.source import MockSource
 
-        source = MockSource(layout.seat, CHANNEL_COUNT, seed=args.mock_seed)
+        source = MockSource(layout.seat, layout.frame_channels(), seed=args.mock_seed)
         source.settle()
         lean_s = args.prep_sec + args.measure_sec + 3
 
@@ -181,7 +181,7 @@ def run(args: argparse.Namespace) -> None:
     else:
         from posture_server.adapters.serial.reader import SerialReader
 
-        source = SerialReader(args.serial_port, CHANNEL_COUNT)
+        source = SerialReader(args.serial_port, layout.frame_channels())
 
     display = Display()
     total = args.rounds * 6

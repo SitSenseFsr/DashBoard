@@ -93,11 +93,19 @@ def test_seat13_layout_matches_the_drawing():
     assert sorted(s.channel for s in seat.sensors) == [*range(10), 11, 12, 14]
     front_view = {(seat.rows - 1 - s.row, seat.cols - 1 - s.col): s.channel for s in seat.sensors}
     assert front_view == {
-        (0, 1): 3, (0, 2): 1, (0, 3): 0,
-        (1, 0): 8, (1, 4): 5,
-        (2, 0): 9, (2, 2): 14, (2, 4): 2,
-        (3, 0): 11, (3, 4): 4,
-        (4, 0): 12, (4, 2): 6, (4, 4): 7,
+        (0, 1): 3,
+        (0, 2): 1,
+        (0, 3): 0,
+        (1, 0): 8,
+        (1, 4): 5,
+        (2, 0): 9,
+        (2, 2): 14,
+        (2, 4): 2,
+        (3, 0): 11,
+        (3, 4): 4,
+        (4, 0): 12,
+        (4, 2): 6,
+        (4, 4): 7,
     }
     assert sorted(seat.left_channels()) == [0, 2, 4, 5, 7]
     assert sorted(seat.right_channels()) == [3, 8, 9, 11, 12]
@@ -108,3 +116,23 @@ def test_seat13_layout_matches_the_drawing():
     assert (back.rows, back.cols) == (2, 2)
     assert {(s.row, s.col) for s in back.sensors} == {(0, 0), (0, 1), (1, 0), (1, 1)}
     assert back.connected() == ()
+
+
+def test_frame_channels_follow_the_back_mux():
+    """16 channels (MUX 1) until a sensor sits on MUX 2 (C16..C31), then 32."""
+    seat = {"rows": 1, "cols": 1, "sensors": [{"id": "S01", "channel": 0, "row": 0, "col": 0}]}
+
+    def back(channel):
+        return {
+            "rows": 1,
+            "cols": 1,
+            "sensors": [{"id": "B01", "channel": channel, "row": 0, "col": 0}],
+        }
+
+    assert load_layout().frame_channels() == 16
+    assert parse_layout({"seat": seat, "back": back(None)}).frame_channels() == 16
+    wired = parse_layout({"seat": seat, "back": back(19)})
+    assert wired.frame_channels() == 32
+    wired.validate_channels(32)
+    with pytest.raises(ValueError):
+        wired.validate_channels(16)

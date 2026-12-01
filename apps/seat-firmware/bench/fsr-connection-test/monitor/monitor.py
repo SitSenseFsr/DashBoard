@@ -12,7 +12,9 @@ BASE = Path(__file__).resolve().parent
 CHANNEL_COUNT = 16
 SERIAL_PORT = None
 HTTP_PORT = 8765
-FRAME_PATTERN = re.compile(b','.join(b'C' + str(k).encode() + rb':(\d+)' for k in range(CHANNEL_COUNT)))
+# 32채널 펌웨어(MUX 2 = C16~C31)의 프레임도 읽는다. 이 모니터는 좌판 C0~C15만 보인다
+FRAME_PATTERN = re.compile(b','.join(b'C' + str(k).encode() + rb':(\d+)' for k in range(CHANNEL_COUNT))
+                           + b'(?:' + b''.join(b',C' + str(k).encode() + rb':\d+' for k in range(CHANNEL_COUNT, 2 * CHANNEL_COUNT)) + b')?')
 lock = threading.Lock()
 stop = threading.Event()
 wanted = '--paused' not in sys.argv

@@ -95,7 +95,8 @@ def summarize_second(
     else:
         median = median_per_channel(raws, channel_count)
     norm = normalize(median)
-    tot = total(norm)
+    # seat sensors only: leaning on the back, or an open MUX 2 input, is not weight on the seat
+    tot = total([norm[s.channel] for s in seat.connected()])
     seated = bool(raws) and is_seated(tot, total_min)
     return SecondSummary(
         frames=len(raws),
