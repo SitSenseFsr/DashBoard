@@ -12,7 +12,8 @@ Order for each closed second:
    alert is judged during calibration.
 3. Otherwise, with an active Baseline: the active classifier (rules or a trained model,
    posture/model.py) → 5-vote majority → deviation tracker.
-   Without a Baseline nothing is judged (``posture`` and ``alert`` stay None).
+   Without a Baseline only a classifier that does not need one (``needs_baseline`` False,
+   e.g. a model on raw ``x_`` values) judges; otherwise ``posture`` and ``alert`` stay None.
 4. Store the second, episodes and alerts.
 
 Storage goes through ``Repository`` (the SQLite ``Store`` in production). A storage error is
@@ -180,7 +181,7 @@ class SeatMonitor:
             self._store_second(end_ms, s, None)
             return SecondResult(None, 0, None, cal.status())
 
-        if self.baseline is None:
+        if self.baseline is None and self.classifiers[self.model_id].info.needs_baseline:
             self._store_second(end_ms, s, None)
             return SecondResult(None, 0, None, None)
 
@@ -197,9 +198,9 @@ class SeatMonitor:
         alert = (state.alert_active, state.alert_since_ms, state.alert_posture)
         return SecondResult(confirmed, state.deviation_ms, alert, None, inference)
 
-    def _infer(self, s: SecondSummary, baseline: Baseline) -> Inference | None:
+    def _infer(self, s: SecondSummary, baseline: Baseline | None) -> Inference | None:
         try:
-            return self.classifiers[self.model_id].infer(s, baseline, self.layout)  # type: ignore[arg-type]
+            return self.classifiers[self.model_id].infer(s, baseline, self.layout)
         except Exception:  # noqa: BLE001 - a model error must never stop the live stream
             log.exception("model %s failed on a second", self.model_id)
             return None

@@ -21,7 +21,7 @@
 
 | 항목 | 서버가 쓰는 곳 |
 | --- | --- |
-| `feature_columns` | 입력 열 이름과 순서. [training-data.md](training-data.md)의 열 이름이다. 서버는 1초마다 같은 이름의 값을 계산해 이 순서로 넣는다 |
+| `feature_columns` | 입력 열 이름과 순서. [training-data.md](training-data.md)의 열 이름이다. 서버는 1초마다 같은 이름의 값을 계산해 이 순서로 넣는다. `d_`·`df` 열이 하나도 없으면 기준 자세 없이 판단하는 모델(`needsBaseline: false`)이 된다 |
 | `classes` | 모델이 내는 자세 id. `P0`~`P5` 안에 있어야 하고 `model.classes_`와 같아야 한다 |
 | `model`, `input_config` | 화면에 보이는 이름(`random_forest`, `B`) |
 | `sklearn_version` | 서버의 scikit-learn과 다르면 경고를 남기고 읽는다 |

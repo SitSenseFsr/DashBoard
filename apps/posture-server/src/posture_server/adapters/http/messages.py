@@ -87,6 +87,7 @@ def model_body(m: ModelInfo) -> dict[str, Any]:
         "nSamples": m.n_samples,
         "trainedSubjects": m.trained_subjects,
         "createdAt": m.created_at,
+        "needsBaseline": m.needs_baseline,
         "evaluation": None
         if m.evaluation is None
         else {

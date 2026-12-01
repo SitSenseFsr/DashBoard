@@ -1849,6 +1849,11 @@
               }
             ]
           },
+          "needsBaseline": {
+            "type": "boolean",
+            "title": "Needsbaseline",
+            "description": "기준 자세(Baseline)가 있어야 판단하는가. false면 기준 자세 없이 앉자마자 판단한다"
+          },
           "active": {
             "type": "boolean",
             "title": "Active"
@@ -1866,6 +1871,7 @@
           "trainedSubjects",
           "createdAt",
           "evaluation",
+          "needsBaseline",
           "active"
         ],
         "title": "ModelOut"
