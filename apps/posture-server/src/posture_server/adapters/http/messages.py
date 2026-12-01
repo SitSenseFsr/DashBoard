@@ -8,7 +8,7 @@ from typing import Any
 from posture_server import __version__
 from posture_server.adapters.source import SerialSnapshot
 from posture_server.baseline.calibration import CalibrationStatus
-from posture_server.posture.model import Inference, ModelInfo
+from posture_server.posture.model import Evaluation, Inference, ModelInfo
 from posture_server.sensors.aggregate import SecondSummary
 from posture_server.sensors.frame import Frame
 from posture_server.sensors.layout import SensorLayout
@@ -87,16 +87,22 @@ def model_body(m: ModelInfo) -> dict[str, Any]:
         "nSamples": m.n_samples,
         "trainedSubjects": m.trained_subjects,
         "createdAt": m.created_at,
+        "usesBaseline": m.uses_baseline,
         "needsBaseline": m.needs_baseline,
-        "evaluation": None
-        if m.evaluation is None
-        else {
-            "accuracy": m.evaluation.accuracy,
-            "macroF1": m.evaluation.macro_f1,
-            "nSamples": m.evaluation.n_samples,
-            "testSubjects": m.evaluation.test_subjects,
-            "recall": m.evaluation.recall,
-        },
+        "evaluation": _evaluation_body(m.evaluation),
+        "evaluationWithoutBaseline": _evaluation_body(m.evaluation_without_baseline),
+    }
+
+
+def _evaluation_body(e: Evaluation | None) -> dict[str, Any] | None:
+    if e is None:
+        return None
+    return {
+        "accuracy": e.accuracy,
+        "macroF1": e.macro_f1,
+        "nSamples": e.n_samples,
+        "testSubjects": e.test_subjects,
+        "recall": e.recall,
     }
 
 

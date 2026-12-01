@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useLiveSeconds } from "@/api/live";
 import { useApi } from "@/api/rest";
-import { baselineFree, modelLabel } from "./ModelPicker";
+import { baselineFree, modelLabel, usesBaseline } from "./ModelPicker";
 
 /** 라이브 화면 위쪽: 지금 누구 기준으로 판정 중인지. Baseline이 없으면 판정이 꺼져 있다고 함께 알린다 */
 export function ActiveProfileBadge() {
@@ -30,18 +30,28 @@ export function ActiveProfileBadge() {
 
 /**
  * 서버에 붙었는데 지금 앉은 사람의 Baseline이 없으면: 판단과 알림이 꺼져 있다는 안내.
- * 기준 자세 없이 판단하는 모델을 쓰는 중이면 판단은 켜져 있으니, 재면 더 정확한 모델을 쓸 수 있다고만 알린다.
+ * 기준 자세 없이 판단하는 중이면 판단은 켜져 있으니, 재면 더 정확해진다고만 알린다
+ * (기준 자세에 견주는 모델이면 시험 정확도가 얼마에서 얼마로 오르는지도).
  */
 export function BaselineNotice() {
   const { source, connection, hello } = useLiveSeconds();
   if (source !== "ws" || connection !== "open" || !hello?.user || hello.baseline) return null;
   if (baselineFree(hello.model)) {
+    const m = hello.model;
+    const before = m?.evaluationWithoutBaseline?.accuracy;
+    const after = m?.evaluation?.accuracy;
+    const gain =
+      usesBaseline(m) && before != null && after != null && after > before
+        ? ` (시험 정확도 ${Math.round(before * 100)}% → ${Math.round(after * 100)}%)`
+        : "";
     return (
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-card-border bg-surface px-5 py-4">
         <div>
           <p className="text-[15px] font-semibold text-heading">기준 자세 없이 {modelLabel(hello.model)} 모델이 판단하고 있어요</p>
           <p className="mt-0.5 text-[13px] text-body">
-            {hello.user.name}님의 기준 자세를 재면 그 사람에게 맞춘 더 정확한 모델도 쓸 수 있어요. 2분 정도 걸립니다.
+            {usesBaseline(m)
+              ? `${hello.user.name}님의 기준 자세를 재면 이 모델이 그 사람에게 맞춰져 더 정확해져요${gain}. 2분 정도 걸립니다.`
+              : `${hello.user.name}님의 기준 자세를 재면 그 사람에게 맞춘 더 정확한 모델도 쓸 수 있어요. 2분 정도 걸립니다.`}
           </p>
         </div>
         <Link href="/calibration" className="flex h-10 items-center rounded-[10px] border border-card-border px-4 text-[13px] font-medium text-heading hover:bg-chip">
