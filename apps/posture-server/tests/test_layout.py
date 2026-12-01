@@ -115,8 +115,11 @@ def test_seat13_layout_matches_the_drawing():
     # four back FSRs on a 2x2 grid (2026-11-29), on MUX 2 inputs 0..3 = C16..C19
     back = layout.back
     assert (back.rows, back.cols) == (2, 2)
-    assert {(s.row, s.col) for s in back.sensors} == {(0, 0), (0, 1), (1, 0), (1, 1)}
-    assert sorted(s.channel for s in back.sensors) == [16, 17, 18, 19]
+    # row 0 = top, col 0 = the sitter's left; positions checked by pressing each sensor (2026-12-01)
+    assert {(s.row, s.col): s.channel for s in back.sensors} == {
+        (0, 0): 16, (0, 1): 19,
+        (1, 0): 17, (1, 1): 18,
+    }
 
 
 def test_frame_channels_follow_the_back_mux():
