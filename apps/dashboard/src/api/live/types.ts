@@ -98,8 +98,12 @@ export interface ModelSummary {
   createdAt: string | null;
   /** 학습에서 뺀 측정 참가자로 낸 성적. 기록이 없으면 null */
   evaluation?: ModelEvaluation | null;
-  /** false면 기준 자세 없이 앉자마자 판단한다. 옛 서버에는 없다(있다고 본다) */
+  /** false면 앉은 사람의 기준 자세 없이 앉자마자 판단한다(그 순간 값만 쓰는 모델이거나, 서버가 표준 기준 자세를 읽었다). 옛 서버에는 없다(있다고 본다) */
   needsBaseline?: boolean;
+  /** 기준 자세에 견준 값을 쓰는가. true면 기준 자세를 재면 그 사람에게 맞춰진다. 옛 서버에는 없다 */
+  usesBaseline?: boolean;
+  /** 같은 시험 참가자를 기준 자세 없이(표준 기준 자세로) 판단한 성적. 기록이 없으면 null */
+  evaluationWithoutBaseline?: ModelEvaluation | null;
 }
 
 export interface ModelEvaluation {

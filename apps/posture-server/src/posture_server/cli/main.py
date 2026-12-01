@@ -167,10 +167,22 @@ def serve(args: argparse.Namespace) -> None:
     from posture_server.adapters.db.store import Store
 
     classifiers = {}
+    standard = None
     if args.models_dir is not None:
+        from posture_server.baseline.standard import (
+            STANDARD_BASELINE_FILE,
+            load_standard_baseline,
+        )
         from posture_server.posture.model import load_models
 
         classifiers = load_models(args.models_dir, layout)
+        path = args.models_dir / STANDARD_BASELINE_FILE
+        if path.is_file():
+            try:
+                standard = load_standard_baseline(path, layout)
+                log.info("standard baseline loaded: sitters without a Baseline are judged too")
+            except ValueError as e:
+                log.warning("standard baseline skipped: %s", e)
     # Replay renames the active profile and adds Baselines, so it never touches the database.
     in_memory = args.no_db or args.source == "replay"
     store = Store(":memory:" if in_memory else args.db, layout)
@@ -186,6 +198,7 @@ def serve(args: argparse.Namespace) -> None:
         args.away_timeout,
         classifiers,
         PresenceConfig(args.seated_min_channels, args.seated_enter_s, args.seated_leave_s),
+        standard,
     )
     if args.model is not None:
         app.state.monitor.set_model(args.model)

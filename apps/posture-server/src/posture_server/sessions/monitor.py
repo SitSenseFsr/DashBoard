@@ -12,8 +12,10 @@ Order for each closed second:
    alert is judged during calibration.
 3. Otherwise, with an active Baseline: the active classifier (rules or a trained model,
    posture/model.py) → 5-vote majority → deviation tracker.
-   Without a Baseline only a classifier that does not need one (``needs_baseline`` False,
-   e.g. a model on raw ``x_`` values) judges; otherwise ``posture`` and ``alert`` stay None.
+   Without a personal Baseline the standard one (baseline/standard.py) stands in, when the
+   server loaded it; then every classifier judges from the first seated second. Without either,
+   only a classifier that does not need one (``needs_baseline`` False, e.g. a model on raw
+   ``x_`` values) judges; otherwise ``posture`` and ``alert`` stay None.
 4. Store the second, episodes and alerts.
 
 Storage goes through ``Repository`` (the SQLite ``Store`` in production). A storage error is
@@ -25,7 +27,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from posture_server.baseline.calibration import Calibration, CalibrationStatus
@@ -110,6 +112,7 @@ class SeatMonitor:
         reseat_confirm_ms: int = RESEAT_CONFIRM_MS,
         layout: SensorLayout | None = None,
         classifiers: dict[str, Classifier] | None = None,
+        standard_baseline: Baseline | None = None,
     ) -> None:
         self.repo = repo
         self.seat = seat
@@ -117,6 +120,11 @@ class SeatMonitor:
         self.classifiers: dict[str, Classifier] = {RULES_ID: RulesClassifier()}
         if layout is not None:
             self.classifiers.update(classifiers or {})
+        # Stands in for a sitter's own Baseline until they calibrate, so nothing needs one.
+        self.standard_baseline = standard_baseline
+        if standard_baseline is not None:
+            for c in self.classifiers.values():
+                c.info = replace(c.info, needs_baseline=False)
         # Start with the classifier chosen last time, if it is still there.
         saved = repo.get_setting(ACTIVE_MODEL_KEY)
         self.model_id = saved if saved in self.classifiers else RULES_ID
@@ -181,13 +189,14 @@ class SeatMonitor:
             self._store_second(end_ms, s, None)
             return SecondResult(None, 0, None, cal.status())
 
-        if self.baseline is None and self.classifiers[self.model_id].info.needs_baseline:
+        baseline = self.baseline or self.standard_baseline
+        if baseline is None and self.classifiers[self.model_id].info.needs_baseline:
             self._store_second(end_ms, s, None)
             return SecondResult(None, 0, None, None)
 
         inference = None
         if s.seated:
-            inference = self._infer(s, self.baseline)
+            inference = self._infer(s, baseline)
             confirmed = self.vote.push(inference.prediction) if inference is not None else None
         else:
             self.vote.reset()

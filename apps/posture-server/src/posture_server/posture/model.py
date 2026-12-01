@@ -55,9 +55,15 @@ class ModelInfo:
     created_at: str | None = None
     evaluation: Evaluation | None = None
     # True when the input has baseline-relative columns (d_*, df*) or the decision is the
-    # baseline-relative rules. False: the model decides from the current second alone, so a
-    # sitter without a calibration is judged too.
+    # baseline-relative rules: a personal Baseline changes (and usually improves) the decision.
+    uses_baseline: bool = True
+    # True when it cannot decide for a sitter without a personal Baseline. The server clears it
+    # for every classifier when a standard Baseline is loaded (baseline/standard.py).
     needs_baseline: bool = True
+    # Same held-out people judged with the standard Baseline instead of their own upright
+    # (meta.json "evaluation_without_baseline"). For a model that does not use a Baseline it
+    # is ``evaluation``.
+    evaluation_without_baseline: Evaluation | None = None
 
 
 @dataclass(frozen=True)
@@ -77,7 +83,8 @@ class Classifier(Protocol):
     ) -> Inference | None:
         """Decision for one seated second, or None when it cannot be judged.
 
-        ``baseline`` is None only when ``info.needs_baseline`` is False."""
+        ``baseline`` is the sitter's own or the standard one; None only when
+        ``info.needs_baseline`` is False."""
 
 
 class RulesClassifier:
@@ -128,9 +135,9 @@ def available_columns(layout: SensorLayout) -> set[str]:
     return cols
 
 
-def _evaluation(meta: dict[str, Any]) -> Evaluation | None:
-    """``meta.json`` "evaluation", or None when it is missing or not in the expected shape."""
-    ev = meta.get("evaluation")
+def _evaluation(meta: dict[str, Any], key: str = "evaluation") -> Evaluation | None:
+    """``meta.json`` ``key``, or None when it is missing or not in the expected shape."""
+    ev = meta.get(key)
     try:
         subjects = ev["test_subjects"]
         return Evaluation(
@@ -183,6 +190,8 @@ def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
     if [str(c) for c in getattr(model, "classes_", [])] != list(classes):
         raise ValueError("meta.json classes do not match the model")
     subjects = meta.get("trained_subjects")
+    uses_baseline = any(c.startswith(("d_", "df")) for c in columns)
+    evaluation = _evaluation(meta)
     info = ModelInfo(
         id=folder.name,
         kind="cnn" if isinstance(model, HeatmapCnn) else "sklearn",
@@ -193,8 +202,12 @@ def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
         n_samples=meta.get("n_samples"),
         trained_subjects=len(subjects) if isinstance(subjects, list) else None,
         created_at=meta.get("created_at"),
-        evaluation=_evaluation(meta),
-        needs_baseline=any(c.startswith(("d_", "df")) for c in columns),
+        evaluation=evaluation,
+        uses_baseline=uses_baseline,
+        needs_baseline=uses_baseline,
+        evaluation_without_baseline=(
+            _evaluation(meta, "evaluation_without_baseline") if uses_baseline else evaluation
+        ),
     )
     return SklearnClassifier(info, model, columns)
 

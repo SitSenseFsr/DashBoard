@@ -51,9 +51,9 @@
 - `alert.thresholdMs`: 기준 자세 이탈 알림 기준. 지금 앉은 사용자의 `threshold_sec`(기본 30초, 상세설계서 4.4.3).
 - `alert.method`: 그 사용자의 알림 방식. `"dashboard"` 또는 `"vibration"`. 진동은 펌웨어 명령이 정해지기 전까지 실제로 보내지 않는다.
 - `user`: 지금 의자에 앉은 사용자(프로필). REST `PUT /api/active-user`로 바꾼다.
-- `baseline`: 그 사용자가 사용 중인 Baseline. 없으면 `null`이고, 이때 서버는 자세와 알림을 판단하지 않는다.
+- `baseline`: 그 사용자가 사용 중인 Baseline. 없으면 `null`이다. 이때 서버가 표준 기준 자세를 읽었으면 그것으로 판단하고, 아니면 `model.needsBaseline`이 `true`인 분류기는 자세와 알림을 판단하지 않는다([model-artifact.md](model-artifact.md) "표준 기준 자세").
 - `confirm.pending`: 앉은 사람이 `user`가 맞는지 확인을 기다리는 중이면 `true`. 10분 넘게 비운 뒤 다시 앉았을 때와 서버를 켠 뒤 첫 착석에 켜진다. `true`인 동안 서버는 자세·알림을 판단하지 않고 세션과 1초 기록도 저장하지 않는다(`second.posture`와 `second.alert`는 `null`). REST `POST /api/active-user/confirm`(맞아요)이나 `PUT /api/active-user`(프로필 고르기), `POST /api/calibrations`가 `false`로 되돌린다. Calibration 중에는 켜지지 않는다. 필드를 더한 것이라 `serverVersion`은 그대로다.
-- `model`: 지금 자세를 판단하는 분류기. `id`가 `"rules"`면 임시 규칙(`kind: "rules"`), 그 밖에는 `--models-dir`에서 읽은 학습 모델(`kind: "sklearn"`, [model-artifact.md](model-artifact.md))이다. `evaluation`은 그 모델을 학습에서 뺀 측정 참가자로 시험한 성적(`accuracy`, `macroF1`, `nSamples`, `testSubjects`, `recall`)이고, 기록이 없으면 `null`이다. `needsBaseline`이 `false`면 입력이 그 순간 값(`x_`)뿐이라 기준 자세(Baseline) 없이도 앉자마자 판단한다. `true`(규칙, `d_` 열을 쓰는 모델)면 기준 자세를 잰 뒤에야 판단한다. 목록과 바꾸기는 REST `GET /api/models`, `PUT /api/active-model`이고 필드 뜻도 같다. 바뀌면 `hello`가 다시 온다. 예전 서버에는 이 필드가 없다.
+- `model`: 지금 자세를 판단하는 분류기. `id`가 `"rules"`면 임시 규칙(`kind: "rules"`), 그 밖에는 `--models-dir`에서 읽은 학습 모델(`kind: "sklearn"`, [model-artifact.md](model-artifact.md))이다. `evaluation`은 그 모델을 학습에서 뺀 측정 참가자로 시험한 성적(`accuracy`, `macroF1`, `nSamples`, `testSubjects`, `recall`)이고, 기록이 없으면 `null`이다. `usesBaseline`은 기준 자세에 견준 값을 쓰는지(규칙, `d_` 열을 쓰는 모델)다. `needsBaseline`이 `false`면 앉은 사람의 기준 자세 없이도 앉자마자 판단한다: 입력이 그 순간 값(`x_`)뿐인 모델이거나, 서버가 표준 기준 자세를 읽은 경우다. `true`면 기준 자세를 잰 뒤에야 판단한다. `evaluationWithoutBaseline`은 기준 자세 없이(표준 기준 자세로) 판단할 때의 성적이고 모양은 `evaluation`과 같다. 목록과 바꾸기는 REST `GET /api/models`, `PUT /api/active-model`이고 필드 뜻도 같다. 바뀌면 `hello`가 다시 온다. 예전 서버에는 이 필드가 없다.
 
 ### `status` — 상태가 바뀔 때와 5초마다
 

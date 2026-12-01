@@ -194,9 +194,37 @@ uv run --directory ../posture-server posture-server serve --serial-port /dev/cu.
   --layout seeds/sensor_layout_seat13.json --port-http 8001 --models-dir ~/SitSense/models --model Nd-v3
 ```
 
-- 열은 서버의 `x_<센서>`(그 1초 중앙값/4095)와 `d_<센서>`(그것 − 그 사용자의 기준 자세 평균)다. 학습의 0.5초 창·바른 자세 첫 3초 기준과 같은 양이라 채널을 센서 id로만 바꿔 붙인다. 그래서 서버에서 쓰려면 그 사용자의 **기준 자세(Calibration)가 있어야 한다.**
+- 열은 서버의 `x_<센서>`(그 1초 중앙값/4095)와 `d_<센서>`(그것 − 그 사용자의 기준 자세 평균)다. 학습의 0.5초 창·바른 자세 첫 3초 기준과 같은 양이라 채널을 센서 id로만 바꿔 붙인다. 서버는 그 사용자의 기준 자세(Calibration)가 있으면 그것을, 없으면 표준 기준 자세(아래)를 쓴다.
 - 자세 목록에 다리 꼬기 `XR`·`XL`이 들어간다. 서버는 P1~P5처럼 이탈로 세고, 대시보드는 자세 대신 다리 꼬기로 보인다.
 - `--loso`의 한 명 빼고 시험 결과가 `meta.json` `evaluation`(분류 모델 화면의 정확도)이 된다.
+
+### 표준 기준 자세(`seat13-standard-baseline`)
+
+기준 자세를 아직 재지 않은 사람도 모든 모델이 앉자마자 판단하도록, 학습한 사람들의 바른 자세(각자 `P0_upright` 처음 3초 평균)를 센서마다 중앙값으로 모아 `standard-baseline.json`을 만든다. 서버는 모델 폴더에서 이것을 읽어 그 사람의 기준 자세 대신 쓴다(posture-server `contracts/model-artifact.md` "표준 기준 자세"). 자기 기준 자세를 재면 그것이 먼저다.
+
+```bash
+uv run posture-eval seat13-standard-baseline --rec U03=<녹화.jsonl> ... --rec U15=<녹화.jsonl> \
+  --out ~/SitSense/models/standard-baseline.json \
+  --models-dir ~/SitSense/models --test U16=<녹화.jsonl> --test U17=<녹화.jsonl>
+```
+
+`--models-dir`를 주면 `d_` 열을 쓰는 모델마다 시험 2명을 표준 기준 자세로 판단한 성적을 `meta.json` `evaluation_without_baseline`에 채운다(대시보드 모델 메뉴의 "기준 자세 없이 %").
+
+2026-12-01, 표준은 학습 8명(U03~U05, U11~U15), 시험은 U16·U17:
+
+| 모델 | 자기 기준 자세 | 표준 기준 자세 |
+| --- | --- | --- |
+| `Nd-v3` 네오디뮴 3.0 | 94.0% | 78.2% |
+| `Nd-v1` / `Nd-v2` | 73.0% / 65.9% | 69.1% / 68.6% |
+| `Pu-v2` 플루토늄 2.0 | 74.6% | 57.5% |
+| `Os-v1` 오스뮴 1.0 | 52.0% | 53.6% |
+| `Kr-v1` 크립톤 1.0 | 70.6% | 44.8% |
+| `Ir-v1` 이리듐 1.0 | 67.9% | 40.5% |
+| `Xe-v1` 제논 1.0 | 50.0% | 32.1% |
+
+- 네오디뮴 3.0은 표준 기준 자세로도 78.2%로, 처음부터 기준 자세 없이 학습한 모델(`Nd-v4` 73.8%)보다 높다.
+- SVM·결정 트리·KNN은 기준 자세가 달라지면 크게 떨어진다. 이 알고리즘들은 기준 자세 없이 쓸 거면 입력 A 버전(2.0)이 낫다.
+- 평균(mean) 대신 중앙값을 쓴 것은 한두 사람의 죽은 채널이 표준을 끌어내리지 않게 하려는 것이다. 평균이면 네오디뮴 3.0이 62.3%였다.
 
 ### 2026-12-01 결과: 히트맵 CNN(플루토늄 `Pu`)
 

@@ -1,12 +1,13 @@
 "use client";
 
-import { Check, ChevronDown, Zap } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLiveSeconds } from "@/api/live";
 import { useApi, useQuery, type ModelRecord } from "@/api/rest";
 import { ALGORITHM_NAMES, parseModelId } from "./elements";
 
-type ModelLike = { id: string; name: string; kind?: string; needsBaseline?: boolean };
+type ModelLike = { id: string; name: string; kind?: string; needsBaseline?: boolean; usesBaseline?: boolean };
+type Scored = Pick<ModelRecord, "evaluation" | "evaluationWithoutBaseline" | "usesBaseline" | "needsBaseline">;
 
 /**
  * 화면에 보일 모델 이름. 학습 모델 폴더 `Nd-v3`는 "네오디뮴 3.0"(원소 하나가 알고리즘 하나, 버전은 다시 학습한 차례),
@@ -19,17 +20,35 @@ export function modelLabel(m: ModelLike | null | undefined): string | null {
   return n.version === null ? n.label : `${n.label} ${n.version}`;
 }
 
-/** 기준 자세(Baseline) 없이 앉자마자 판단하는 모델인가. 옛 서버는 이 값을 안 보내므로 필요하다고 본다 */
+/** 기준 자세(Baseline) 없이 앉자마자 판단하는가. 옛 서버는 이 값을 안 보내므로 필요하다고 본다 */
 export const baselineFree = (m: ModelLike | null | undefined): boolean => m?.needsBaseline === false;
+
+/** 기준 자세에 견준 값을 쓰는가(재면 그 사람에게 맞춰진다). 옛 서버는 needsBaseline으로 어림한다 */
+export const usesBaseline = (m: ModelLike | null | undefined): boolean => m?.usesBaseline ?? m?.needsBaseline !== false;
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-/** 한 버전의 설명: 몇 명으로 학습, 시험 정확도, 기준 자세가 필요한가 */
+/** 지금 앉은 사람에게 맞는 시험 정확도: 기준 자세를 쟀으면 그대로, 아니면 기준 자세 없이 판단한 성적 */
+function shownAccuracy(m: Scored, calibrated: boolean): number | null {
+  const ev = calibrated ? m.evaluation : (m.evaluationWithoutBaseline ?? (m.needsBaseline === false ? null : m.evaluation));
+  return ev?.accuracy ?? null;
+}
+
+/** 한 버전의 설명: 몇 명으로 학습, 기준 자세 없이·재고 나서의 시험 정확도 */
 function versionDetail(m: ModelRecord): string {
   const parts: string[] = [];
   if (m.trainedSubjects) parts.push(`${m.trainedSubjects}명으로 학습`);
-  if (m.evaluation) parts.push(`${m.evaluation.testSubjects}명 시험 ${pct(m.evaluation.accuracy)}`);
-  parts.push(baselineFree(m) ? "기준 자세 없이 판단" : "기준 자세 필요");
+  const ev = m.evaluation;
+  const without = m.evaluationWithoutBaseline;
+  if (!usesBaseline(m)) {
+    if (ev) parts.push(`${ev.testSubjects}명 시험 ${pct(ev.accuracy)}`);
+    parts.push("기준 자세와 상관없이 판단");
+  } else if (ev && without) {
+    parts.push(`${ev.testSubjects}명 시험: 기준 자세 없이 ${pct(without.accuracy)}, 재면 ${pct(ev.accuracy)}`);
+  } else {
+    if (ev) parts.push(`${ev.testSubjects}명 시험 ${pct(ev.accuracy)}`);
+    parts.push(baselineFree(m) ? "기준 자세 없이도 판단" : "기준 자세 필요");
+  }
   return parts.join(" · ");
 }
 
@@ -41,7 +60,7 @@ interface Family {
 }
 
 /** 원소(알고리즘)별로 묶는다. 가장 정확한 버전이 높은 줄이 위로, 각 줄 안의 버전은 v1부터 */
-function families(list: readonly ModelRecord[]): Family[] {
+function families(list: readonly ModelRecord[], calibrated: boolean): Family[] {
   const by = new Map<string, Family>();
   for (const m of list) {
     if (m.kind === "rules") continue;
@@ -50,7 +69,7 @@ function families(list: readonly ModelRecord[]): Family[] {
     f.versions.push(m);
     by.set(n.family, f);
   }
-  const best = (f: Family) => Math.max(...f.versions.map((m) => m.evaluation?.accuracy ?? 0));
+  const best = (f: Family) => Math.max(...f.versions.map((m) => shownAccuracy(m, calibrated) ?? 0));
   for (const f of by.values()) {
     f.versions.sort((a, b) => parseModelId(a.id).rank - parseModelId(b.id).rank || a.id.localeCompare(b.id));
   }
@@ -66,8 +85,8 @@ function sharedTestSize(list: readonly ModelRecord[]): number | null {
 
 /**
  * 자세를 판단할 분류기 고르기(채팅 앱의 모델 고르기처럼). 서버가 학습 모델을 읽었을 때(`--models-dir`)만 보인다.
- * 줄 하나가 알고리즘 하나(원소 이름)이고, 그 안의 칩이 버전이다. 칩(버전 3.0 등)에는 시험 정확도를, 기준 자세 없이 판단하는
- * 버전에는 번개 표시를 단다. 고른 버전의 자세한 설명은 그 줄 아래에 보인다.
+ * 줄 하나가 알고리즘 하나(원소 이름)이고, 그 안의 칩이 버전이다. 칩(버전 3.0 등)에는 지금 앉은 사람에게 맞는 시험 정확도를
+ * 단다: 기준 자세를 쟀으면 그 성적, 아니면 기준 자세 없이 판단한 성적. 고른 버전의 자세한 설명은 그 줄 아래에 보인다.
  * 고르면 서버가 다음 1초부터 그 분류기로 판단하고, 판단 5개가 모일 때까지 자세 표시가 잠깐 비었다가 돌아온다.
  */
 export function ModelPicker() {
@@ -97,12 +116,20 @@ export function ModelPicker() {
   if (!api || list.length < 2) return null;
   const activeId = hello?.model?.id ?? list.find((m) => m.active)?.id;
   const active = list.find((m) => m.id === activeId) ?? null;
-  const groups = families(list);
+  // 기준 자세를 잰 사람이 앉아 있는가. 그에 따라 칩의 %가 달라진다
+  const calibrated = Boolean(hello?.baseline);
+  const groups = families(list, calibrated);
   const rules = list.find((m) => m.kind === "rules") ?? null;
   const testSize = sharedTestSize(list);
   const bestId = testSize
-    ? list.reduce<ModelRecord | null>((b, m) => (m.evaluation && (!b || m.evaluation.accuracy > b.evaluation!.accuracy) ? m : b), null)?.id
+    ? list
+        .filter((m) => m.kind !== "rules")
+        .reduce<{ id: string; acc: number } | null>((b, m) => {
+          const acc = shownAccuracy(m, calibrated);
+          return acc !== null && (!b || acc > b.acc) ? { id: m.id, acc } : b;
+        }, null)?.id
     : undefined;
+  const anyFree = list.some((m) => m.kind !== "rules" && baselineFree(m) && usesBaseline(m));
 
   const pick = async (id: string) => {
     if (id === activeId) return;
@@ -128,7 +155,6 @@ export function ModelPicker() {
         onClick={() => setOpen((v) => !v)}
         className="flex h-[30px] items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold text-heading hover:bg-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-expanded:bg-chip"
       >
-        {baselineFree(active) ? <Zap size={12} className="text-warning" aria-hidden /> : null}
         {modelLabel(active) ?? "모델 확인 중"}
         <ChevronDown size={14} aria-hidden className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -153,6 +179,7 @@ export function ModelPicker() {
                   {f.versions.map((m) => {
                     const on = m.id === activeId;
                     const v = parseModelId(m.id).version;
+                    const acc = shownAccuracy(m, calibrated);
                     return (
                       <button
                         key={m.id}
@@ -169,9 +196,8 @@ export function ModelPicker() {
                             : "border-card-border text-body hover:border-muted hover:text-heading"
                         } ${m.id === bestId && !on ? "border-success/60" : ""}`}
                       >
-                        {baselineFree(m) ? <Zap size={11} className={on ? "" : "text-warning"} aria-hidden /> : null}
                         {v ?? "기본"}
-                        {m.evaluation ? <span className={on ? "opacity-80" : "text-muted"}>{pct(m.evaluation.accuracy)}</span> : null}
+                        {acc !== null ? <span className={on ? "opacity-80" : "text-muted"}>{pct(acc)}</span> : null}
                         {busy === m.id ? <span className="opacity-70">…</span> : null}
                       </button>
                     );
@@ -192,17 +218,22 @@ export function ModelPicker() {
             >
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[14px] font-semibold text-heading">Rule-base</span>
-                <span className="text-[11px] text-muted">학습 없이 정해 둔 기준으로 판단 · 기준 자세 필요</span>
+                <span className="text-[11px] text-muted">
+                  학습 없이 정해 둔 기준으로 판단{baselineFree(rules) ? "" : " · 기준 자세 필요"}
+                </span>
               </span>
               {rules.id === activeId ? <Check size={16} className="flex-none text-heading" aria-hidden /> : null}
             </button>
           ) : null}
           <div className="mx-3 mb-1 mt-1 flex flex-col gap-1 border-t border-card-border pt-2 text-[11px] leading-4 text-muted">
-            <span className="flex items-center gap-1">
-              <Zap size={11} className="text-warning" aria-hidden />
-              기준 자세를 재지 않아도 앉자마자 판단해요.
-            </span>
             {testSize ? <span>%는 학습에 쓰지 않은 {testSize}명의 자세를 맞힌 비율이에요.</span> : null}
+            {anyFree ? (
+              calibrated ? (
+                <span>기준 자세를 잰 사람 기준이에요. 재지 않은 사람도 바로 판단하지만 조금 덜 정확해요.</span>
+              ) : (
+                <span>기준 자세를 재지 않아도 모든 모델이 앉자마자 판단해요. 재면 더 정확해지는 모델이 많아요.</span>
+              )
+            ) : null}
           </div>
           {error ? <p className="px-3 pb-1.5 pt-1 text-[12px] text-danger">{error}</p> : null}
         </div>

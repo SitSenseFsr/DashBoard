@@ -11,6 +11,7 @@ from posture_server.adapters.http import messages
 from posture_server.adapters.http.app import create_app
 from posture_server.adapters.mock.source import MockSource
 from posture_server.baseline.model import compute_baseline
+from posture_server.baseline.standard import STANDARD_BASELINE_FILE, load_standard_baseline
 from posture_server.posture.model import RULES_ID, load_model, load_models
 from posture_server.sensors.aggregate import summarize_second
 from posture_server.sensors.layout import load_layout
@@ -238,6 +239,78 @@ def test_without_a_baseline_only_a_baseline_free_model_judges(tmp_path):
     results = [monitor.on_second(T0 + 2000 + i * 1000, second(3200, 800)) for i in range(5)]
     assert results[0].inference.prediction == "P3"
     assert results[-1].posture == "P3"
+
+
+def standard_file(folder, value=0.5, **override):
+    """``standard-baseline.json`` with every seat sensor at ``value``."""
+    folder.mkdir(parents=True, exist_ok=True)
+    means = {s.id: value for s in LAYOUT.seat.connected()} | override
+    path = folder / STANDARD_BASELINE_FILE
+    path.write_text(json.dumps({"sensor_mean": means}), encoding="utf-8")
+    return path
+
+
+def test_a_standard_baseline_lets_every_model_judge_until_the_sitter_calibrates(tmp_path):
+    folder = tmp_path / "models"
+    make_artifact(folder / "tree-B")
+    standard = load_standard_baseline(standard_file(folder), LAYOUT)
+    assert (standard.lr_mean, standard.fb_mean) == pytest.approx((0.0, 0.0), abs=1e-6)
+    app = create_app(
+        MockSource(LAYOUT.seat, 16, seed=1),
+        LAYOUT,
+        16,
+        0.6,
+        classifiers=load_models(folder, LAYOUT),
+        standard_baseline=standard,
+    )
+    monitor = app.state.monitor
+    monitor.confirm()
+    assert monitor.baseline is None
+    for c in monitor.classifiers.values():
+        body = messages.model_body(c.info)
+        assert (body["needsBaseline"], body["usesBaseline"]) == (False, True)
+
+    for i, model_id in enumerate((RULES_ID, "tree-B")):
+        monitor.set_model(model_id)
+        r = monitor.on_second(T0 + i * 1000, second(3200, 800))  # left-heavy vs a level seat
+        assert r.inference.prediction == "P3", model_id
+
+    # The sitter's own Baseline wins: sitting left-heavy is their upright.
+    monitor.baseline = compute_baseline(1, [second(3200, 800)] * 3, LAYOUT.seat)
+    assert monitor.on_second(T0 + 5000, second(3200, 800)).inference.prediction == "P0"
+
+
+def test_a_bad_standard_baseline_is_refused(tmp_path):
+    first = LAYOUT.seat.connected()[0].id
+    with pytest.raises(ValueError, match="0..1"):
+        load_standard_baseline(standard_file(tmp_path / "a", **{first: None}), LAYOUT)
+    path = standard_file(tmp_path / "b")
+    means = json.loads(path.read_text())["sensor_mean"]
+    del means[first]
+    path.write_text(json.dumps({"sensor_mean": means}))
+    with pytest.raises(ValueError, match="no upright value"):
+        load_standard_baseline(path, LAYOUT)
+    with pytest.raises(ValueError, match="0..1"):
+        load_standard_baseline(standard_file(tmp_path / "c", **{first: 3.0}), LAYOUT)
+    (tmp_path / "d.json").write_text("{}")
+    with pytest.raises(ValueError):
+        load_standard_baseline(tmp_path / "d.json", LAYOUT)
+
+
+def test_meta_gives_the_accuracy_without_a_baseline(tmp_path):
+    ev = {"test_subjects": 2, "n_samples": 10, "accuracy": 0.9, "macro_f1": 0.9}
+    without = {**ev, "accuracy": 0.7}
+    relative = load_model(
+        make_artifact(tmp_path / "rel", evaluation=ev, evaluation_without_baseline=without), LAYOUT
+    ).info
+    assert (relative.evaluation.accuracy, relative.evaluation_without_baseline.accuracy) == (
+        0.9,
+        0.7,
+    )
+    assert messages.model_body(relative)["evaluationWithoutBaseline"]["accuracy"] == 0.7
+    raw = load_model(make_x_artifact(tmp_path / "raw"), LAYOUT).info
+    assert raw.uses_baseline is False
+    assert raw.evaluation_without_baseline == raw.evaluation
 
 
 def make_cnn_artifact(folder, seed=0):

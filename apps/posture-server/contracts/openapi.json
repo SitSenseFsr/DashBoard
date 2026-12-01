@@ -1850,10 +1850,26 @@
               }
             ]
           },
+          "usesBaseline": {
+            "type": "boolean",
+            "title": "Usesbaseline",
+            "description": "기준 자세(Baseline)에 견준 값을 입력으로 쓰는가. true면 앉은 사람의 기준 자세를 재면 판단이 그 사람에게 맞춰진다"
+          },
           "needsBaseline": {
             "type": "boolean",
             "title": "Needsbaseline",
-            "description": "기준 자세(Baseline)가 있어야 판단하는가. false면 기준 자세 없이 앉자마자 판단한다"
+            "description": "앉은 사람의 기준 자세가 있어야 판단하는가. 서버가 표준 기준 자세(standard-baseline.json)를 읽었으면 모두 false: 기준 자세 없이 앉자마자 판단한다"
+          },
+          "evaluationWithoutBaseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "같은 시험 참가자를 자기 기준 자세 대신 표준 기준 자세로 판단한 성적. 기준 자세를 쓰지 않는 모델은 evaluation과 같다"
           },
           "active": {
             "type": "boolean",
@@ -1872,7 +1888,9 @@
           "trainedSubjects",
           "createdAt",
           "evaluation",
+          "usesBaseline",
           "needsBaseline",
+          "evaluationWithoutBaseline",
           "active"
         ],
         "title": "ModelOut"

@@ -124,6 +124,21 @@ def build_parser() -> argparse.ArgumentParser:
     cnn.add_argument("--out", type=Path, help="write the test results as JSON")
     cnn.add_argument("--export", type=Path, help="posture-server model folder to create")
 
+    std = sub.add_parser(
+        "seat13-standard-baseline",
+        help="standard upright of the training people (posture-server judges a sitter without "
+        "a Baseline against it); optionally score every model folder with it",
+    )
+    std.add_argument("--rec", action="append", required=True, metavar="ID=PATH",
+                     help="a training subject's recording (JSONL with _label); anonymous ID")
+    std.add_argument("--out", type=Path, required=True,
+                     help="standard-baseline.json to write (put it in the server's models folder)")
+    std.add_argument("--models-dir", type=Path,
+                     help="fill meta.json evaluation_without_baseline of the folders here")
+    std.add_argument("--test", action="append", default=[], metavar="ID=PATH",
+                     help="held-out subject's recording for --models-dir")
+    std.add_argument("--layout", type=Path, help="sensor layout (default: seat13 seed)")
+
     report = sub.add_parser(
         "seat13-report",
         help="one JSON of seat13 results for the dashboard (anonymous IDs and aggregates only)",
@@ -218,6 +233,25 @@ def run_seat13(args: argparse.Namespace) -> None:
         print(f"model trained on all {len(recordings)} subjects ({n_train} samples): {args.save}")
 
 
+def run_seat13_standard(args: argparse.Namespace) -> None:
+    from posture_eval.seat13_export import DEFAULT_LAYOUT
+    from posture_eval.seat13_standard import evaluate_models, write_standard
+
+    if args.models_dir is not None and not args.test:
+        raise ValueError("--models-dir needs --test recordings")
+    train = {s: read_recording(p) for s, p in parse_recs(args.rec).items()}
+    tests = {s: read_recording(p) for s, p in parse_recs(args.test).items()}
+    overlap = sorted(set(train) & set(tests))
+    if overlap:
+        raise ValueError(f"{overlap} are in both --rec and --test")
+    layout = json.loads((args.layout or DEFAULT_LAYOUT).read_text(encoding="utf-8"))
+    ref = write_standard(train, layout, args.out)
+    print(f"saved: {args.out} ({len(train)} people)")
+    if args.models_dir is not None:
+        for name, acc in evaluate_models(args.models_dir, tests, ref, layout).items():
+            print(f"{name:12} without a Baseline: {acc:.3f}")
+
+
 def run_seat13_cnn(args: argparse.Namespace) -> None:
     import numpy as np
     from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
@@ -307,6 +341,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         if args.command == "seat13-cnn":
             run_seat13_cnn(args)
+            return
+        if args.command == "seat13-standard-baseline":
+            run_seat13_standard(args)
             return
         dataset = load_dataset(args.manifest)
         if args.command == "run":

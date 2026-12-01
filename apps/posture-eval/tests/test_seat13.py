@@ -244,3 +244,37 @@ def test_seat13_export_writes_a_server_model_folder(tmp_path):
     assert set(meta["classes"]) <= set(CLASS_ORDER)
     assert meta["evaluation"]["recall"]["P0"] == 1.0 and meta["trained_subjects"] == ["U03"]
     assert (out / "model.joblib").is_file()
+
+
+def test_cli_standard_baseline_is_the_median_upright_and_scores_models(tmp_path, capsys):
+    recs = {}
+    for i in range(3):
+        p = tmp_path / f"s{i}.jsonl"
+        write_jsonl(p, fake_recording(i))
+        recs[f"S{i}"] = p
+    saved = tmp_path / "model.joblib"
+    main(["seat13", "--rec", f"S0={recs['S0']}", "--rec", f"S1={recs['S1']}", "--copies", "1",
+          "--save", str(saved)])
+    models = tmp_path / "models"
+    models.mkdir()
+    main(["seat13-export", str(saved), "--out", str(models / "Nd-v1")])
+    std = models / "standard-baseline.json"
+    main(["seat13-standard-baseline", "--rec", f"S0={recs['S0']}", "--rec", f"S1={recs['S1']}",
+          "--test", f"S2={recs['S2']}", "--out", str(std), "--models-dir", str(models)])
+    assert "Nd-v1" in capsys.readouterr().out
+
+    body = json.loads(std.read_text())
+    assert body["subjects"] == ["S0", "S1"] and len(body["sensor_mean"]) == 13
+    want = np.median([reference(fake_recording(i)["P0_upright"]) for i in range(2)], axis=0)
+    assert list(body["sensor_mean"].values()) == pytest.approx(want.tolist(), abs=1e-4)
+    meta = json.loads((models / "Nd-v1" / "meta.json").read_text())
+    ev = meta["evaluation_without_baseline"]
+    assert ev["test_subjects"] == ["S2"] and 0 <= ev["accuracy"] <= 1
+
+
+def test_cli_standard_baseline_keeps_test_people_out(tmp_path):
+    p = tmp_path / "s.jsonl"
+    write_jsonl(p, fake_recording(0))
+    with pytest.raises(SystemExit, match="both"):
+        main(["seat13-standard-baseline", "--rec", f"S0={p}", "--test", f"S0={p}",
+              "--out", str(tmp_path / "x.json"), "--models-dir", str(tmp_path)])
