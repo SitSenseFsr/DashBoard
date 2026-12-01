@@ -145,6 +145,20 @@ uv run posture-eval seat13 --rec U03=<녹화.jsonl> --rec U04=<녹화.jsonl> ...
 - 한 명을 빼고 나머지로 학습한 뒤 뺀 사람으로 시험한다. 증강은 학습하는 사람에게만 하고, 시험은 언제나 실제 녹화로만 한다.
 - `--rec`의 ID는 익명 ID를 쓴다. 녹화 파일과 `runs/`는 커밋하지 않는다.
 
+### 녹화(`seat13-record`)
+
+2026-11-24 녹화(U03~U10)와 같은 방법이다. 자세마다 10초 동안 posture-server `/ws/live`의 `frame`·`second`를 `_label`을 붙여 JSONL 하나에 이어 쓴다.
+
+```bash
+uv run seat13-record --subject U11                 # ~/SitSense/recordings/seat13-U11-<날짜>.jsonl
+uv run seat13-record --subject U11 --only cross_L   # 한 자세만 다시 재서 같은 파일에 덧붙인다
+```
+
+- 먼저 `posture-server serve --source serial`을 켜 둔다(기본 `ws://127.0.0.1:8001/ws/live`). 녹화는 WebSocket만 읽으므로 시리얼 포트를 뺏지 않는다.
+- 순서: 바른 자세 → 앞으로 숙이기 → 뒤로 기대기 → 왼쪽 → 오른쪽 → 오른다리 꼬기 → 왼다리 꼬기. 바른 자세 첫 3초가 그 사람의 기준이라 바른 자세를 먼저 잰다.
+- 자세마다 Enter → 3초 동안 자세 잡기(저장 안 함) → 10초 측정 → 1초마다 앉음 여부·좌판 합·등받이 C16~C19를 보인다. 프레임이 모자라거나 앉음이 아닌 초가 있으면 알려 주고, `r`로 다시 잴 수 있다.
+- 2026-12-01부터 frame은 32채널(C0~C31)이다. `seat13`은 좌판 MUX(C0~C15)만 읽고, 등받이 값은 파일에 남겨 둔다.
+
 증강(학습 데이터에만):
 
 | 방법 | 내용 | 끄기 |
