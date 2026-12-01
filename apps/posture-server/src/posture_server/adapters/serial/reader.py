@@ -21,6 +21,17 @@ from posture_server.adapters.source import STALE_AFTER_S, RawCallback, SerialSta
 
 log = logging.getLogger(__name__)
 
+try:  # POSIX: a port that comes back half-ready after a USB reset fails in tcsetattr
+    import termios
+
+    OPEN_ERRORS: tuple[type[BaseException], ...] = (
+        serial.SerialException,
+        OSError,
+        termios.error,
+    )
+except ImportError:  # Windows
+    OPEN_ERRORS = (serial.SerialException, OSError)
+
 ESP32_VID = 0x10C4  # Silicon Labs CP210x
 ESP32_PID = 0xEA60
 BAUDRATE = 115200
@@ -73,7 +84,7 @@ class SerialReader:
         try:
             connection.open()
             connection.reset_input_buffer()
-        except (serial.SerialException, OSError) as exc:
+        except OPEN_ERRORS as exc:
             if not self._reported_search:
                 log.warning("serial: cannot open %s: %s; retrying", device, exc)
                 self._reported_search = True

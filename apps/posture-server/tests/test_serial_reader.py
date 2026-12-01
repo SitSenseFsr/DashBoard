@@ -109,3 +109,33 @@ def test_reader_reopens_a_silent_port(monkeypatch):
         reader.stop()
         os.close(master)
         os.close(slave)
+
+
+def test_reader_keeps_retrying_when_open_fails_in_termios(monkeypatch):
+    """After a USB reset the port reappeared but tcsetattr failed (termios.error, not OSError);
+    the reader thread died and the sensor stayed disconnected until a restart."""
+    import termios
+
+    attempts = 0
+
+    class HalfReadyPort:
+        def __init__(self):
+            self.port = self.baudrate = self.timeout = self.dtr = self.rts = None
+
+        def open(self):
+            nonlocal attempts
+            attempts += 1
+            raise termios.error(22, "Invalid argument")
+
+    monkeypatch.setattr(reader_module, "RETRY_S", 0.02)
+    monkeypatch.setattr(reader_module.serial, "Serial", HalfReadyPort)
+    reader = SerialReader(port="/dev/cu.usbserial-test", channel_count=16)
+    reader.start(lambda raw: None)
+    try:
+        deadline = time.monotonic() + 2
+        while attempts < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert attempts >= 3
+        assert reader._thread.is_alive()
+    finally:
+        reader.stop()
