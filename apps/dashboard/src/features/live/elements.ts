@@ -1,7 +1,7 @@
 /**
  * 원소 기호 → 화면에 보일 이름. 영어 원소 이름을 한글로 적는다(카본, 티타늄, 네오디뮴처럼 제품 이름으로 익숙한 소리).
- * 서버 모델 폴더 이름은 `<원소 기호>-v<버전>`(예: Nd-v3)이고, 원소 하나가 머신러닝 알고리즘 하나다.
- * 같은 알고리즘을 데이터나 입력만 바꿔 다시 학습하면 버전만 올린다. 폴더 이름은 서버 규칙상 영문·숫자·-만 쓸 수 있다.
+ * 서버 모델 폴더 이름은 `<원소 기호>-v<버전>`(예: Nd-v3, Nd-v3.1)이고, 원소 하나가 머신러닝 알고리즘 하나다.
+ * 같은 알고리즘을 데이터나 입력만 바꿔 다시 학습하면 버전만 올린다. 화면에는 "네오디뮴 3.0"처럼 보인다. 폴더 이름은 서버 규칙상 영문·숫자·-만 쓸 수 있다.
  */
 export const ELEMENT_NAMES: Readonly<Record<string, string>> = {
   H: "하이드로젠", He: "헬륨", Li: "리튬", B: "보론", C: "카본", N: "나이트로젠", O: "옥시젠", F: "플루오린", Ne: "네온",
@@ -26,15 +26,27 @@ export interface ModelName {
   family: string;
   /** 화면 이름(예: 네오디뮴) */
   label: string;
-  /** 버전 번호. 폴더 이름에 버전이 없으면 null */
-  version: number | null;
+  /** 화면에 보일 버전("3.0", "3.1"). 폴더 이름에 버전이 없으면 null */
+  version: string | null;
+  /** 버전 정렬용 숫자(3.1 → 3001). 버전이 없으면 0 */
+  rank: number;
 }
 
-/** 모델 폴더 이름 `Nd-v3` → {family: "Nd", label: "네오디뮴", version: 3}. 원소 기호만 있어도(`Nd`) 된다 */
+/**
+ * 모델 폴더 이름 → 이름과 버전. `Nd-v3` → 네오디뮴 3.0, `Nd-v3.1`·`Nd-3.1` → 네오디뮴 3.1.
+ * 원소 기호만 있어도(`Nd`) 된다.
+ */
 export function parseModelId(id: string): ModelName {
-  const m = /^([A-Z][a-z]?)(?:-v(\d+))?$/.exec(id);
+  const m = /^([A-Z][a-z]?)(?:-v?(\d+)(?:\.(\d+))?)?$/.exec(id);
   if (m && Object.hasOwn(ELEMENT_NAMES, m[1]!)) {
-    return { family: m[1]!, label: ELEMENT_NAMES[m[1]!]!, version: m[2] ? Number(m[2]) : null };
+    const major = m[2] ? Number(m[2]) : null;
+    const minor = m[3] ? Number(m[3]) : 0;
+    return {
+      family: m[1]!,
+      label: ELEMENT_NAMES[m[1]!]!,
+      version: major === null ? null : `${major}.${minor}`,
+      rank: major === null ? 0 : major * 1000 + minor,
+    };
   }
-  return { family: id, label: id, version: null };
+  return { family: id, label: id, version: null, rank: 0 };
 }
