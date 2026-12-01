@@ -8,11 +8,11 @@ import { ELEMENT_NAMES, elementSymbol } from "./elements";
 
 /**
  * 화면에 보일 모델 이름. 학습 모델은 서버 모델 폴더 이름(id)이고, 폴더 이름이 원소 기호(예: W)면 원소 이름(텅스텐)으로 보인다.
- * 규칙은 "기본 규칙"이다. 같은 알고리즘(Random Forest)을 데이터 양만 바꿔 여러 개 학습하므로 알고리즘 이름이 아니라 폴더 이름으로 구분한다.
+ * 규칙은 "Rule-base"이다. 같은 알고리즘(Random Forest)을 데이터 양만 바꿔 여러 개 학습하므로 알고리즘 이름이 아니라 폴더 이름으로 구분한다.
  */
 export function modelLabel(m: { id: string; name: string } | null | undefined): string | null {
   if (!m) return null;
-  if (m.id === "rules" || m.name === "rules") return "기본 규칙";
+  if (m.id === "rules" || m.name === "rules") return "Rule-base";
   const symbol = elementSymbol(m.id);
   return symbol ? ELEMENT_NAMES[symbol]! : m.id;
 }
