@@ -180,3 +180,61 @@ def test_leg_cross_classes_load_and_have_labels(tmp_path):
     assert clf.infer(second(3200, 800), baseline, LAYOUT).prediction == "XR"
     assert messages.POSTURE_LABELS["XR"] == "오른다리 꼬기"
     assert messages.POSTURE_LABELS["XL"] == "왼다리 꼬기"
+
+
+X_COLUMNS = [f"x_{s}" for s in SEAT_IDS]
+
+
+def make_x_artifact(folder):
+    """A tiny tree on raw x values only: left column clearly heavier than right means P3."""
+    folder.mkdir(parents=True)
+    left = [s.col < 2 for s in LAYOUT.seat.sensors]
+    even = [0.5] * len(X_COLUMNS)
+    lean = [0.8 if is_left else 0.2 for is_left in left]
+    model = DecisionTreeClassifier(random_state=0).fit([even, lean], ["P0", "P3"])
+    joblib.dump(model, folder / "model.joblib")
+    meta = {
+        "model": "decision_tree",
+        "input_config": "A",
+        "feature_columns": X_COLUMNS,
+        "classes": ["P0", "P3"],
+        "sklearn_version": "0",
+    }
+    (folder / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return folder
+
+
+def test_a_model_on_raw_values_does_not_need_a_baseline(tmp_path):
+    raw = load_model(make_x_artifact(tmp_path / "raw-A"), LAYOUT)
+    relative = load_model(make_artifact(tmp_path / "tree-B"), LAYOUT)
+    assert (raw.info.needs_baseline, relative.info.needs_baseline) == (False, True)
+    assert messages.model_body(raw.info)["needsBaseline"] is False
+    assert raw.infer(second(3200, 800), None, LAYOUT).prediction == "P3"
+    assert relative.infer(second(3200, 800), None, LAYOUT) is None  # d_ columns are missing
+
+
+def test_without_a_baseline_only_a_baseline_free_model_judges(tmp_path):
+    folder = tmp_path / "models"
+    make_x_artifact(folder / "raw-A")
+    make_artifact(folder / "tree-B")
+    app = create_app(
+        MockSource(LAYOUT.seat, 16, seed=1),
+        LAYOUT,
+        16,
+        0.6,
+        classifiers=load_models(folder, LAYOUT),
+    )
+    monitor = app.state.monitor
+    monitor.confirm()
+    assert monitor.baseline is None
+
+    r = monitor.on_second(T0, second(3200, 800))  # rules need a baseline
+    assert r.inference is None and r.posture is None
+    monitor.set_model("tree-B")
+    r = monitor.on_second(T0 + 1000, second(3200, 800))
+    assert r.inference is None and r.posture is None
+
+    monitor.set_model("raw-A")
+    results = [monitor.on_second(T0 + 2000 + i * 1000, second(3200, 800)) for i in range(5)]
+    assert results[0].inference.prediction == "P3"
+    assert results[-1].posture == "P3"

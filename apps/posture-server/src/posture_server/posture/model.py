@@ -53,6 +53,10 @@ class ModelInfo:
     trained_subjects: int | None = None
     created_at: str | None = None
     evaluation: Evaluation | None = None
+    # True when the input has baseline-relative columns (d_*, df*) or the decision is the
+    # baseline-relative rules. False: the model decides from the current second alone, so a
+    # sitter without a calibration is judged too.
+    needs_baseline: bool = True
 
 
 @dataclass(frozen=True)
@@ -67,8 +71,12 @@ class Inference:
 class Classifier(Protocol):
     info: ModelInfo
 
-    def infer(self, s: SecondSummary, baseline: Baseline, layout: SensorLayout) -> Inference | None:
-        """Decision for one seated second, or None when it cannot be judged."""
+    def infer(
+        self, s: SecondSummary, baseline: Baseline | None, layout: SensorLayout
+    ) -> Inference | None:
+        """Decision for one seated second, or None when it cannot be judged.
+
+        ``baseline`` is None only when ``info.needs_baseline`` is False."""
 
 
 class RulesClassifier:
@@ -76,7 +84,11 @@ class RulesClassifier:
 
     info = ModelInfo(RULES_ID, "rules", "rules", classes=("P0", "P1", "P2", "P3", "P4"))
 
-    def infer(self, s: SecondSummary, baseline: Baseline, layout: SensorLayout) -> Inference | None:
+    def infer(
+        self, s: SecondSummary, baseline: Baseline | None, layout: SensorLayout
+    ) -> Inference | None:
+        if baseline is None:
+            return None
         prediction = classify(s, baseline)
         return None if prediction is None else Inference(RULES_ID, prediction, None)
 
@@ -87,7 +99,9 @@ class SklearnClassifier:
         self._model = model
         self._columns = columns
 
-    def infer(self, s: SecondSummary, baseline: Baseline, layout: SensorLayout) -> Inference | None:
+    def infer(
+        self, s: SecondSummary, baseline: Baseline | None, layout: SensorLayout
+    ) -> Inference | None:
         if not s.seated or s.frames == 0:
             return None
         row = feature_row(s, baseline, layout)
@@ -174,6 +188,7 @@ def load_model(folder: Path, layout: SensorLayout) -> SklearnClassifier:
         trained_subjects=len(subjects) if isinstance(subjects, list) else None,
         created_at=meta.get("created_at"),
         evaluation=_evaluation(meta),
+        needs_baseline=any(c.startswith(("d_", "df")) for c in columns),
     )
     return SklearnClassifier(info, model, columns)
 

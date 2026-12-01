@@ -98,6 +98,8 @@ export interface ModelSummary {
   createdAt: string | null;
   /** 학습에서 뺀 측정 참가자로 낸 성적. 기록이 없으면 null */
   evaluation?: ModelEvaluation | null;
+  /** false면 기준 자세 없이 앉자마자 판단한다. 옛 서버에는 없다(있다고 본다) */
+  needsBaseline?: boolean;
 }
 
 export interface ModelEvaluation {

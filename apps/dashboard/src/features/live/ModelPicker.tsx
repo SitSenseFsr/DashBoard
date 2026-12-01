@@ -1,39 +1,60 @@
 "use client";
 
-import { Check, ChevronDown, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Zap } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLiveSeconds } from "@/api/live";
 import { useApi, useQuery, type ModelRecord } from "@/api/rest";
-import { ELEMENT_NAMES, elementSymbol } from "./elements";
+import { ALGORITHM_NAMES, parseModelId } from "./elements";
+
+type ModelLike = { id: string; name: string; kind?: string; needsBaseline?: boolean };
 
 /**
- * 화면에 보일 모델 이름. 학습 모델은 서버 모델 폴더 이름(id)이고, 폴더 이름이 원소 기호(예: W)면 원소 이름(텅스텐)으로 보인다.
- * 규칙은 "Rule-base"이다. 같은 알고리즘(Random Forest)을 데이터 양만 바꿔 여러 개 학습하므로 알고리즘 이름이 아니라 폴더 이름으로 구분한다.
+ * 화면에 보일 모델 이름. 학습 모델 폴더 `Nd-v3`는 "네오디뮴 v3"(원소 하나가 알고리즘 하나, 버전은 다시 학습한 차례),
+ * 규칙은 "Rule-base"다.
  */
-export function modelLabel(m: { id: string; name: string } | null | undefined): string | null {
+export function modelLabel(m: ModelLike | null | undefined): string | null {
   if (!m) return null;
   if (m.id === "rules" || m.name === "rules") return "Rule-base";
-  const symbol = elementSymbol(m.id);
-  return symbol ? ELEMENT_NAMES[symbol]! : m.id;
+  const n = parseModelId(m.id);
+  return n.version === null ? n.label : `${n.label} v${n.version}`;
 }
+
+/** 기준 자세(Baseline) 없이 앉자마자 판단하는 모델인가. 옛 서버는 이 값을 안 보내므로 필요하다고 본다 */
+export const baselineFree = (m: ModelLike | null | undefined): boolean => m?.needsBaseline === false;
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-/** 메뉴 둘째 줄: 몇 명으로 학습했고, 학습에 안 쓴 사람으로 시험해 몇 %를 맞혔는가 */
-function modelDetail(m: ModelRecord): string {
-  if (m.kind === "rules") return "학습 없이 정해 둔 기준으로 판단";
+/** 한 버전의 설명: 몇 명으로 학습, 시험 정확도, 기준 자세가 필요한가 */
+function versionDetail(m: ModelRecord): string {
   const parts: string[] = [];
   if (m.trainedSubjects) parts.push(`${m.trainedSubjects}명으로 학습`);
   if (m.evaluation) parts.push(`${m.evaluation.testSubjects}명 시험 ${pct(m.evaluation.accuracy)}`);
-  return parts.join(" · ") || "학습 모델";
+  parts.push(baselineFree(m) ? "기준 자세 없이 판단" : "기준 자세 필요");
+  return parts.join(" · ");
 }
 
-/** 학습 모델은 많은 사람으로 학습한 것부터, 규칙은 맨 아래 */
-function ordered(list: readonly ModelRecord[]): ModelRecord[] {
-  return [...list].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === "rules" ? 1 : -1;
-    return (b.trainedSubjects ?? 0) - (a.trainedSubjects ?? 0) || a.id.localeCompare(b.id);
-  });
+interface Family {
+  key: string;
+  label: string;
+  algorithm: string | null;
+  versions: ModelRecord[];
+}
+
+/** 원소(알고리즘)별로 묶는다. 가장 정확한 버전이 높은 줄이 위로, 각 줄 안의 버전은 v1부터 */
+function families(list: readonly ModelRecord[]): Family[] {
+  const by = new Map<string, Family>();
+  for (const m of list) {
+    if (m.kind === "rules") continue;
+    const n = parseModelId(m.id);
+    const f = by.get(n.family) ?? { key: n.family, label: n.label, algorithm: ALGORITHM_NAMES[m.name] ?? m.name, versions: [] };
+    f.versions.push(m);
+    by.set(n.family, f);
+  }
+  const best = (f: Family) => Math.max(...f.versions.map((m) => m.evaluation?.accuracy ?? 0));
+  for (const f of by.values()) {
+    f.versions.sort((a, b) => (parseModelId(a.id).version ?? 0) - (parseModelId(b.id).version ?? 0) || a.id.localeCompare(b.id));
+  }
+  return [...by.values()].sort((a, b) => best(b) - best(a) || a.label.localeCompare(b.label));
 }
 
 /** 학습 모델이 모두 같은 수의 사람으로 시험했으면 그 수, 아니면 null. 서버는 시험한 사람 수만 알려 준다 */
@@ -45,7 +66,8 @@ function sharedTestSize(list: readonly ModelRecord[]): number | null {
 
 /**
  * 자세를 판단할 분류기 고르기(채팅 앱의 모델 고르기처럼). 서버가 학습 모델을 읽었을 때(`--models-dir`)만 보인다.
- * 칸마다 모델 이름, 몇 명으로 학습했는지, 학습에 안 쓴 사람으로 시험한 정확도를 보이고, 시험 조건이 같으면 가장 정확한 모델에 표시를 단다.
+ * 줄 하나가 알고리즘 하나(원소 이름)이고, 그 안의 칩이 버전이다. 칩에는 시험 정확도를, 기준 자세 없이 판단하는
+ * 버전에는 번개 표시를 단다. 고른 버전의 자세한 설명은 그 줄 아래에 보인다.
  * 고르면 서버가 다음 1초부터 그 분류기로 판단하고, 판단 5개가 모일 때까지 자세 표시가 잠깐 비었다가 돌아온다.
  */
 export function ModelPicker() {
@@ -71,24 +93,24 @@ export function ModelPicker() {
     };
   }, [open]);
 
-  const list = ordered(models.data ?? []);
+  const list = models.data ?? [];
   if (!api || list.length < 2) return null;
   const activeId = hello?.model?.id ?? list.find((m) => m.active)?.id;
   const active = list.find((m) => m.id === activeId) ?? null;
+  const groups = families(list);
+  const rules = list.find((m) => m.kind === "rules") ?? null;
   const testSize = sharedTestSize(list);
-  // 시험한 사람 수가 같을 때만 "가장 정확"을 단다(시험 조건이 다르면 정확도를 견주기 어렵다)
-  const best = testSize
-    ? list.reduce<ModelRecord | null>((b, m) => (m.evaluation && (!b || m.evaluation.accuracy > b.evaluation!.accuracy) ? m : b), null)
-    : null;
+  const bestId = testSize
+    ? list.reduce<ModelRecord | null>((b, m) => (m.evaluation && (!b || m.evaluation.accuracy > b.evaluation!.accuracy) ? m : b), null)?.id
+    : undefined;
 
   const pick = async (id: string) => {
-    if (id === activeId) return setOpen(false);
+    if (id === activeId) return;
     setError(null);
     setBusy(id);
     try {
       await api.setActiveModel(id);
       models.reload();
-      setOpen(false);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -106,6 +128,7 @@ export function ModelPicker() {
         onClick={() => setOpen((v) => !v)}
         className="flex h-[30px] items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold text-heading hover:bg-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading aria-expanded:bg-chip"
       >
+        {baselineFree(active) ? <Zap size={12} className="text-warning" aria-hidden /> : null}
         {modelLabel(active) ?? "모델 확인 중"}
         <ChevronDown size={14} aria-hidden className={`text-muted transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
@@ -113,42 +136,74 @@ export function ModelPicker() {
         <div
           role="menu"
           aria-label="자세를 판단할 모델"
-          className="absolute right-0 z-20 mt-2 w-[min(300px,calc(100vw-32px))] rounded-[16px] border border-card-border bg-surface p-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.28)]"
+          className="absolute right-0 z-20 mt-2 max-h-[min(560px,70vh)] w-[min(330px,calc(100vw-32px))] overflow-y-auto rounded-[16px] border border-card-border bg-surface p-1.5 shadow-[0_12px_40px_rgba(0,0,0,0.28)]"
         >
-          {list.map((m) => {
-            const on = m.id === activeId;
+          {groups.map((f) => {
+            const current = f.versions.find((m) => m.id === activeId) ?? null;
             return (
-              <button
-                key={m.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={on}
-                disabled={busy !== null}
-                onClick={() => pick(m.id)}
-                className="flex w-full items-center gap-3 rounded-[11px] px-3 py-2.5 text-left hover:bg-chip focus-visible:bg-chip focus-visible:outline-none disabled:cursor-wait"
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex items-center gap-1.5">
-                    <span className="text-[14px] font-semibold text-heading">{modelLabel(m)}</span>
-                    {elementSymbol(m.id) ? <span className="font-mono text-[11px] text-muted">{m.id}</span> : null}
-                    {best?.id === m.id ? (
-                      <span className="flex items-center gap-0.5 rounded-full bg-chip px-1.5 py-px text-[10px] font-medium text-body">
-                        <Sparkles size={10} aria-hidden />
-                        가장 정확
-                      </span>
-                    ) : null}
+              <div key={f.key} className={`rounded-[11px] px-3 py-2.5 ${current ? "bg-chip" : ""}`}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="flex items-baseline gap-1.5">
+                    <span className="text-[14px] font-semibold text-heading">{f.label}</span>
+                    {f.key !== f.label ? <span className="font-mono text-[11px] text-muted">{f.key}</span> : null}
                   </span>
-                  <span className="truncate text-[12px] text-muted">{busy === m.id ? "바꾸는 중…" : modelDetail(m)}</span>
-                </span>
-                {on ? <Check size={16} className="flex-none text-heading" aria-hidden /> : <span className="w-4 flex-none" />}
-              </button>
+                  {f.algorithm ? <span className="text-[11px] text-muted">{f.algorithm}</span> : null}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {f.versions.map((m) => {
+                    const on = m.id === activeId;
+                    const v = parseModelId(m.id).version;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={on}
+                        aria-label={`${modelLabel(m)}: ${versionDetail(m)}`}
+                        title={versionDetail(m)}
+                        disabled={busy !== null}
+                        onClick={() => pick(m.id)}
+                        className={`flex h-7 items-center gap-1 rounded-full border px-2.5 text-[12px] font-medium tabular-nums transition-colors disabled:cursor-wait ${
+                          on
+                            ? "border-heading bg-heading text-surface"
+                            : "border-card-border text-body hover:border-muted hover:text-heading"
+                        } ${m.id === bestId && !on ? "border-success/60" : ""}`}
+                      >
+                        {baselineFree(m) ? <Zap size={11} className={on ? "" : "text-warning"} aria-hidden /> : null}
+                        {v === null ? "기본" : `v${v}`}
+                        {m.evaluation ? <span className={on ? "opacity-80" : "text-muted"}>{pct(m.evaluation.accuracy)}</span> : null}
+                        {busy === m.id ? <span className="opacity-70">…</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+                {current ? <p className="mt-1.5 text-[11px] leading-4 text-muted">{versionDetail(current)}</p> : null}
+              </div>
             );
           })}
-          {testSize ? (
-            <p className="mx-3 mb-1 mt-1 border-t border-card-border pt-2 text-[11px] leading-4 text-muted">
-              시험 정확도는 학습에 쓰지 않은 {testSize}명의 자세를 맞힌 비율이에요.
-            </p>
+          {rules ? (
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={rules.id === activeId}
+              disabled={busy !== null}
+              onClick={() => pick(rules.id)}
+              className={`flex w-full items-center gap-3 rounded-[11px] px-3 py-2.5 text-left hover:bg-chip disabled:cursor-wait ${rules.id === activeId ? "bg-chip" : ""}`}
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[14px] font-semibold text-heading">Rule-base</span>
+                <span className="text-[11px] text-muted">학습 없이 정해 둔 기준으로 판단 · 기준 자세 필요</span>
+              </span>
+              {rules.id === activeId ? <Check size={16} className="flex-none text-heading" aria-hidden /> : null}
+            </button>
           ) : null}
+          <div className="mx-3 mb-1 mt-1 flex flex-col gap-1 border-t border-card-border pt-2 text-[11px] leading-4 text-muted">
+            <span className="flex items-center gap-1">
+              <Zap size={11} className="text-warning" aria-hidden />
+              기준 자세를 재지 않아도 앉자마자 판단해요.
+            </span>
+            {testSize ? <span>%는 학습에 쓰지 않은 {testSize}명의 자세를 맞힌 비율이에요.</span> : null}
+          </div>
           {error ? <p className="px-3 pb-1.5 pt-1 text-[12px] text-danger">{error}</p> : null}
         </div>
       ) : null}

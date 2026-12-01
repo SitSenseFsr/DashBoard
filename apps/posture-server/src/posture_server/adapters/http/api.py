@@ -139,6 +139,10 @@ class ModelOut(Model):
     trained_subjects: int | None
     created_at: str | None
     evaluation: EvaluationOut | None
+    needs_baseline: bool = Field(
+        description="기준 자세(Baseline)가 있어야 판단하는가. "
+        "false면 기준 자세 없이 앉자마자 판단한다"
+    )
     active: bool
 
 

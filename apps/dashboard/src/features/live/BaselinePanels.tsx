@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useLiveSeconds } from "@/api/live";
 import { useApi } from "@/api/rest";
+import { baselineFree, modelLabel } from "./ModelPicker";
 
 /** 라이브 화면 위쪽: 지금 누구 기준으로 판정 중인지. Baseline이 없으면 판정이 꺼져 있다고 함께 알린다 */
 export function ActiveProfileBadge() {
@@ -11,11 +12,15 @@ export function ActiveProfileBadge() {
   if (source !== "ws" || connection !== "open" || !hello?.user) return null;
   const waiting = hello.confirm?.pending === true;
   const noBaseline = !hello.baseline;
+  // 기준 자세 없이 판단하는 모델이면 기준 자세가 없어도 판정은 켜져 있다
+  const freeModel = baselineFree(hello.model);
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-card-border bg-surface px-5 py-3">
       <span className="text-[20px] font-bold text-heading">{hello.user.name} 기준으로 판정 중</span>
       {waiting ? (
         <span className="rounded-full bg-warning-soft px-2.5 py-1 text-[12px] text-warning">확인 대기 중 · 판정 보류</span>
+      ) : noBaseline && freeModel ? (
+        <span className="rounded-full bg-chip px-2.5 py-1 text-[12px] text-body">기준 자세 없이 판정 중</span>
       ) : noBaseline ? (
         <span className="rounded-full bg-warning-soft px-2.5 py-1 text-[12px] text-warning">기준 자세 없음 · 판정 꺼짐</span>
       ) : null}
@@ -23,10 +28,28 @@ export function ActiveProfileBadge() {
   );
 }
 
-/** 서버에 붙었는데 지금 앉은 사람의 Baseline이 없으면: 판단과 알림이 꺼져 있다는 안내 */
+/**
+ * 서버에 붙었는데 지금 앉은 사람의 Baseline이 없으면: 판단과 알림이 꺼져 있다는 안내.
+ * 기준 자세 없이 판단하는 모델을 쓰는 중이면 판단은 켜져 있으니, 재면 더 정확한 모델을 쓸 수 있다고만 알린다.
+ */
 export function BaselineNotice() {
   const { source, connection, hello } = useLiveSeconds();
   if (source !== "ws" || connection !== "open" || !hello?.user || hello.baseline) return null;
+  if (baselineFree(hello.model)) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-card-border bg-surface px-5 py-4">
+        <div>
+          <p className="text-[15px] font-semibold text-heading">기준 자세 없이 {modelLabel(hello.model)} 모델이 판단하고 있어요</p>
+          <p className="mt-0.5 text-[13px] text-body">
+            {hello.user.name}님의 기준 자세를 재면 그 사람에게 맞춘 더 정확한 모델도 쓸 수 있어요. 2분 정도 걸립니다.
+          </p>
+        </div>
+        <Link href="/calibration" className="flex h-10 items-center rounded-[10px] border border-card-border px-4 text-[13px] font-medium text-heading hover:bg-chip">
+          기준 자세 재기
+        </Link>
+      </section>
+    );
+  }
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#2f4a6b] bg-primary-soft px-5 py-4">
       <div>
