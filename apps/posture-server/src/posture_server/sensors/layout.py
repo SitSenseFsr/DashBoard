@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from posture_server.sensors.frame import MUX_CHANNELS
+
 DEFAULT_LAYOUT_PATH = Path(__file__).resolve().parents[3] / "seeds" / "sensor_layout.json"
 
 
@@ -77,6 +79,13 @@ class SensorLayout:
 
     def to_dict(self) -> dict[str, Any]:
         return {"seat": self.seat.to_dict(), "back": self.back.to_dict()}
+
+    def frame_channels(self) -> int:
+        """Channels a frame needs for this layout: 16 (MUX 1), or 32 when a sensor is on MUX 2."""
+        wired = [
+            s.channel for s in (*self.seat.sensors, *self.back.sensors) if s.channel is not None
+        ]
+        return 2 * MUX_CHANNELS if any(c >= MUX_CHANNELS for c in wired) else MUX_CHANNELS
 
     def validate_channels(self, channel_count: int) -> None:
         """Raise ValueError if a sensor points outside ``frame.raw`` or two share a channel."""

@@ -9,7 +9,6 @@ from pathlib import Path
 from posture_server import __version__
 from posture_server.sensors.layout import DEFAULT_LAYOUT_PATH, load_layout
 
-CHANNEL_COUNT = 16
 APP_DIR = Path(__file__).resolve().parents[3]
 DEFAULT_DB_PATH = APP_DIR / "data" / "sitsense.db"
 DEFAULT_OPENAPI_PATH = APP_DIR / "contracts" / "openapi.json"
@@ -32,9 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="frame source: ESP32 over USB serial, synthetic frames, or a measured-seconds CSV "
         "played back (default: serial)",
     )
-    serve.add_argument(
-        "--replay-file", type=Path, help="measured-seconds CSV for --source replay"
-    )
+    serve.add_argument("--replay-file", type=Path, help="measured-seconds CSV for --source replay")
     serve.add_argument(
         "--replay-participant",
         action="append",
@@ -143,17 +140,18 @@ def serve(args: argparse.Namespace) -> None:
     )
     log = logging.getLogger(__name__)
     layout = load_layout(args.layout)
+    channel_count = layout.frame_channels()
     baselines = {}
     if args.source == "mock":
         from posture_server.adapters.mock.source import MockSource
 
-        source = MockSource(layout.seat, CHANNEL_COUNT, seed=args.mock_seed)
+        source = MockSource(layout.seat, channel_count, seed=args.mock_seed)
     elif args.source == "replay":
         from posture_server.adapters.measured.reader import by_participant, read_measured
         from posture_server.adapters.measured.replay import ReplaySource, playlist
         from posture_server.collect.raw_import import baseline_of
 
-        trials = read_measured(args.replay_file, CHANNEL_COUNT)
+        trials = read_measured(args.replay_file, channel_count)
         source = ReplaySource(playlist(trials, args.replay_hold, args.replay_participant))
         people = {seg.participant for seg in source.segments}
         baselines = {
@@ -165,7 +163,7 @@ def serve(args: argparse.Namespace) -> None:
     else:
         from posture_server.adapters.serial.reader import SerialReader
 
-        source = SerialReader(args.serial_port, CHANNEL_COUNT)
+        source = SerialReader(args.serial_port, channel_count)
     from posture_server.adapters.db.store import Store
 
     classifiers = {}
@@ -182,7 +180,7 @@ def serve(args: argparse.Namespace) -> None:
     app = create_app(
         source,
         layout,
-        CHANNEL_COUNT,
+        channel_count,
         args.seated_total_min,
         store,
         args.away_timeout,
@@ -205,7 +203,7 @@ def import_raw(args: argparse.Namespace) -> None:
     from posture_server.collect.raw_import import import_trials
 
     layout = load_layout(args.layout)
-    trials = [t for path in args.csv for t in read_measured(path, CHANNEL_COUNT)]
+    trials = [t for path in args.csv for t in read_measured(path, layout.frame_channels())]
     written = import_trials(trials, layout, args.out, args.seated_total_min)
     print(f"{len({t.participant for t in trials})} participants, {written} sessions -> {args.out}")
 
@@ -218,7 +216,8 @@ def write_openapi(out: Path) -> None:
     from posture_server.adapters.mock.source import MockSource
 
     layout = load_layout()
-    app = create_app(MockSource(layout.seat, CHANNEL_COUNT, seed=0), layout, CHANNEL_COUNT)
+    channel_count = layout.frame_channels()
+    app = create_app(MockSource(layout.seat, channel_count, seed=0), layout, channel_count)
     text = json.dumps(app.openapi(), ensure_ascii=False, indent=2) + "\n"
     if str(out) == "-":
         sys.stdout.write(text)

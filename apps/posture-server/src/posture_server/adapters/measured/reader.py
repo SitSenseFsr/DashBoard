@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from posture_server.collect.output import check_subject
-from posture_server.sensors.frame import ADC_MAX
+from posture_server.sensors.frame import ADC_MAX, MUX_CHANNELS
 
 # posture column -> posture id. The ids themselves are accepted too.
 POSTURE_NAMES = {
@@ -38,12 +38,17 @@ class Trial:
 
 
 def read_measured(path: Path, channel_count: int = 16) -> list[Trial]:
-    """Trials in file order. Raises ValueError naming the line that is wrong."""
+    """Trials in file order. Raises ValueError naming the line that is wrong.
+
+    A file recorded before the back MUX has only C0..C15: its C16 and later are read as 0.
+    """
     channels = [f"C{k}" for k in range(channel_count)]
     trials: dict[tuple[str, str, str], list[tuple[int, str, tuple[int, ...]]]] = {}
     with path.open(encoding="utf-8", newline="") as fh:
         reader = csv.DictReader(fh)
-        missing = [c for c in (*META_COLUMNS, *channels) if c not in (reader.fieldnames or [])]
+        fields = reader.fieldnames or []
+        absent = {c for c in channels[MUX_CHANNELS:] if c not in fields}
+        missing = [c for c in (*META_COLUMNS, *channels) if c not in fields and c not in absent]
         if missing:
             raise ValueError(f"{path}: missing columns {missing}")
         for line, row in enumerate(reader, start=2):
@@ -54,7 +59,7 @@ def read_measured(path: Path, channel_count: int = 16) -> list[Trial]:
                 if label not in POSTURE_NAMES.values():
                     raise ValueError(f"unknown posture {posture!r}")
                 second = int(row["second"])
-                values = tuple(int(round(float(row[c]))) for c in channels)
+                values = tuple(0 if c in absent else int(round(float(row[c]))) for c in channels)
                 if not all(0 <= v <= ADC_MAX for v in values):
                     raise ValueError(f"values must be 0..{ADC_MAX}")
             except (ValueError, TypeError, AttributeError) as e:

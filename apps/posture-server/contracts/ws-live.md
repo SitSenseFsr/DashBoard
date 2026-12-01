@@ -12,7 +12,7 @@
 
 ## 센서 채널과 위치
 
-현재 펌웨어(`seat-firmware/src/main.cpp`)는 MUX 1의 C0~C15, 즉 좌판 16채널만 보낸다. 등받이 B01~B06은 아직 연결되어 있지 않다. 채널과 센서 위치의 대응은 `seeds/sensor_layout.json`에 있고, 같은 내용이 `hello.layout`으로 전달된다.
+현재 펌웨어(`seat-firmware/src/main.cpp`)는 MUX 1의 C0~C15(좌판)와 MUX 2의 C16~C31(등받이), 32채널을 보낸다. 서버는 배치 파일에 C16 이상인 센서가 있을 때만 32채널을 쓰고, 없으면 C0~C15만 쓴다(`hello.channelCount`). 좌판 13개 배치의 등받이 B01~B04는 채널이 정해지지 않아 아직 `null`이다. 채널과 센서 위치의 대응은 `seeds/sensor_layout.json`에 있고, 같은 내용이 `hello.layout`으로 전달된다.
 
 - `C<k>` → `S<k+1>` (C0 = S01, …, C15 = S16).
 - 좌판 격자는 `row` 0~3, `col` 0~3. `row` 0이 앞(무릎 쪽), `col` 0이 앉은 사람의 왼쪽이다. S01이 앞줄 왼쪽, S04가 앞줄 오른쪽, S16이 뒷줄 오른쪽이다.
@@ -111,7 +111,7 @@
   - 1초 동안 유효한 값이 절반에 못 미치면 그 채널은 `missing`이고, `median`에는 직전 유효값을 최대 2초까지 넣는다. 그 뒤에는 접촉이 돌아올 때까지 0이고, 그동안에도 `missing`에는 남는다.
 - `median`: 채널별 1초 중앙값(상세설계서 3.2.1). 길이와 순서는 `frame.raw`와 같다.
 - `norm`: `median / 4095` (0~1).
-- `total`: `norm`의 합. 착석 판단에 쓴다.
+- `total`: 좌판에 연결된 센서의 `norm` 합. 착석 판단에 쓴다. 등받이 센서와 센서가 없는 채널은 넣지 않는다.
 - `seated`: 디바운스된 착석 상태(`sensors/presence.py`). 1초가 "착석처럼 보임" = 눌린 채널(`hello.seated.pressedShare` 기준)이 `minChannels`개 이상이고 `presence.load >= totalMin`. 상태는 반대 증거가 `enterSeconds`/`leaveSeconds`초 연속일 때만 바뀐다. 그래서 `seated`가 true인데 그 1초의 `total`이 작을 수 있다(값 끊김을 버티는 중).
 - `presence`: 이번 1초의 착석 근거. `channels` 눌린 채널 수, `load` 그 채널들의 눌린 샘플 중앙값(0~1) 합. 옛 서버나 측정 재생 경로에서는 `null`일 수 있다.
 - `cop`: 압력 중심. `norm`을 가중치로 한 격자 좌표의 평균을 `-1~1`로 바꾼 값. `x`는 왼쪽 `-1` → 오른쪽 `+1`, `y`는 앞 `-1` → 뒤 `+1`. 미착석이면 `null`.
