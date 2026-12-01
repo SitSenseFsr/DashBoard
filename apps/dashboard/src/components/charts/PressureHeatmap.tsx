@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { mirrorBack, rotateSeat180 } from "@/api/live/seatWiring";
+import { flipRows } from "@/api/live/seatWiring";
 import type { CenterOfPressure, SensorGrid } from "@/api/live/types";
 import { barnesGrid, type Cell, cellsKey, gridCells, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
 import { HEAT_GRADIENT_CSS, heatColor, heatTextColor } from "@/lib/heatColor";
@@ -98,22 +98,22 @@ export interface SeatHeatmapProps {
   /** second.median (ADC, 칸 안에 표시) */
   median?: readonly number[] | null;
   mode: HeatmapMode;
-  /** grid·cop는 앉은 사람 기준(row 0 = 앞). true면 의자 정면에서 본 모습으로 돌려 그린다 */
+  /** grid·cop는 앉은 사람 기준(row 0 = 앞). true면 앞뒤만 뒤집어 위가 뒤인 앉은 사람 시점으로 그린다 */
   fromFront?: boolean;
   cop?: CenterOfPressure | null;
   className?: string;
 }
 
 /**
- * 좌판 히트맵. 위가 앞(무릎 쪽), 왼쪽이 앉은 사람의 왼쪽이다. fromFront면 의자 정면에서 본 모습으로
- * 그린다(180도 돌려 위가 뒤, 왼쪽이 앉은 사람의 오른쪽).
+ * 좌판 히트맵. 위가 앞(무릎 쪽), 왼쪽이 앉은 사람의 왼쪽이다. fromFront면 실제 방석 화면과 같이 앞뒤만 뒤집어
+ * 위가 뒤가 되게 그린다(왼쪽은 그대로 앉은 사람의 왼쪽).
  * grid: 칸마다 센서 id와 값, interp: Barnes 2회 패스 24×24 보간(가장자리 감쇠) 칸.
  * CoP는 흰 테두리의 파란 점.
  */
 export function SeatHeatmap({ grid: seatGrid, norm, median, mode, cop: seatCop, fromFront = false, className }: SeatHeatmapProps) {
-  const grid = useMemo(() => (fromFront ? rotateSeat180(seatGrid) : seatGrid), [fromFront, seatGrid]);
-  const cop = fromFront && seatCop ? { x: -seatCop.x, y: -seatCop.y } : seatCop;
-  const labels = fromFront ? { top: "뒤", left: "우", right: "좌", bottom: "앞" } : { top: "앞", left: "좌", right: "우", bottom: "뒤" };
+  const grid = useMemo(() => (fromFront ? flipRows(seatGrid) : seatGrid), [fromFront, seatGrid]);
+  const cop = fromFront && seatCop ? { x: seatCop.x, y: -seatCop.y } : seatCop;
+  const labels = fromFront ? { top: "뒤", left: "좌", right: "우", bottom: "앞" } : { top: "앞", left: "좌", right: "우", bottom: "뒤" };
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
   const cells = useMemo(() => gridCells(grid), [grid]);
   const cellFracX = 1 / grid.cols;
@@ -186,31 +186,28 @@ export function hasBackValues(grid: SensorGrid): boolean {
 }
 
 /**
- * 등판 히트맵. 위가 어깨 쪽, 왼쪽이 앉은 사람의 왼쪽이다. fromFront면 좌판과 같이 의자 정면에서 본 모습으로
- * 좌우를 뒤집는다. 채널이 정해진 센서만 보간에 쓰고, 하나도 없으면 아무것도 그리지 않는다.
+ * 등판 히트맵. 위가 어깨 쪽, 왼쪽이 앉은 사람의 왼쪽이다(앉은 사람 시점).
+ * 채널이 정해진 센서만 보간에 쓰고, 하나도 없으면 아무것도 그리지 않는다.
  */
-export function BackHeatmap({ grid: backGrid, norm, fromFront = false, className }: {
+export function BackHeatmap({ grid, norm, className }: {
   /** hello.layout.back */
   grid: SensorGrid;
   /** 0~1, 채널 순서(좌판과 같은 배열) */
   norm: readonly number[] | null;
-  fromFront?: boolean;
   className?: string;
 }) {
-  const grid = useMemo(() => (fromFront ? mirrorBack(backGrid) : backGrid), [fromFront, backGrid]);
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
   const cells = useMemo(() => gridCells({ ...grid, sensors: grid.sensors.filter((s) => s.channel !== null) }), [grid]);
   if (!cells.length) return null;
-  const sides = fromFront ? { left: "우", right: "좌" } : { left: "좌", right: "우" };
   return (
     <div className={cn("grid grid-cols-[auto_1fr_auto] grid-rows-[auto_1fr_auto] items-center gap-2", className)}>
       <EdgeLabel className="col-start-2 justify-self-center">어깨</EdgeLabel>
-      <EdgeLabel className="col-start-1 row-start-2">{sides.left}</EdgeLabel>
+      <EdgeLabel className="col-start-1 row-start-2">좌</EdgeLabel>
       <div className="relative col-start-2 row-start-2 aspect-square w-full">
         <InterpolatedCanvas matrix={matrix} cells={cells} label={`등판 압력, 고리는 센서 ${cells.length}개의 자리`} />
         <SensorMarks rows={grid.rows} cols={grid.cols} cells={cells} />
       </div>
-      <EdgeLabel className="col-start-3 row-start-2">{sides.right}</EdgeLabel>
+      <EdgeLabel className="col-start-3 row-start-2">우</EdgeLabel>
       <EdgeLabel className="col-start-2 row-start-3 justify-self-center">허리</EdgeLabel>
     </div>
   );

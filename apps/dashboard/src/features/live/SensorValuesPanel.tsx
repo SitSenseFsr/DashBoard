@@ -7,7 +7,7 @@ import type { SeatedRule, SensorGrid } from "@/api/live/types";
 import { heatColor, heatTextColor } from "@/lib/heatColor";
 import { setSetting } from "@/lib/settings";
 import { sensorOrigin } from "@/features/sensors/origin";
-import { mirrorBack, usesSerialSeatWiring } from "@/api/live/seatWiring";
+import { mirrorCols, usesSerialSeatWiring } from "@/api/live/seatWiring";
 
 const ADC_MAX = 4095;
 /** 눌렸다고 보는 값(ws-live.md second.missing 판정과 같은 기준) */
@@ -15,7 +15,7 @@ const PRESSED = 50;
 
 /**
  * 실시간 화면의 "센서 값" 카드: ESP32가 보낸 FSR의 ADC 원시값(0~4095)을 등판(2×2)과
- * 좌판 배치(4×4 또는 13개, 실제 방석이면 의자 정면에서 본 모습)대로 숫자로 보인다. 칸 색은 값의 세기, 빨간 테두리는 4095 포화,
+ * 좌판 배치(4×4 또는 13개, 실제 방석이면 앉은 사람 시점: 위가 뒤, 왼쪽이 앉은 사람의 왼쪽)대로 숫자로 보인다. 칸 색은 값의 세기, 빨간 테두리는 4095 포화,
  * 주황 테두리는 서버가 이번 1초를 접촉 불량으로 본 채널이다. 자세한 점검은 /sensors에서 한다.
  */
 export function SensorValuesPanel() {
@@ -24,11 +24,11 @@ export function SensorValuesPanel() {
   const isMock = seconds.source === "mock" || seconds.hello?.source === "mock";
   const { lastFrame } = useLiveFrames(isMock ? 700 : 200);
   const layout = seconds.hello?.layout ?? DEFAULT_SENSOR_LAYOUT;
-  const grid = layout.seat;
-  // 실제 방석 배치는 의자 정면에서 본 모습이라 위가 뒤다(seatWiring.ts)
+  // 실제 방석 배치는 의자 정면에서 본 모습(seatWiring.ts)이라 좌우만 뒤집어 앉은 사람 시점으로 그린다: 위가 뒤, 왼쪽이 앉은 사람의 왼쪽
   const fromFront = usesSerialSeatWiring(seconds.hello);
-  // 등판도 좌판과 같은 쪽에서 본다: 정면 모습이면 왼쪽이 앉은 사람의 오른쪽이다
-  const back = fromFront ? mirrorBack(layout.back) : layout.back;
+  const grid = fromFront ? mirrorCols(layout.seat) : layout.seat;
+  // 등판 배치는 이미 앉은 사람 시점이다(row 0 = 위, col 0 = 앉은 사람의 왼쪽)
+  const back = layout.back;
   const origin = sensorOrigin(seconds);
   const raw = lastFrame?.raw ?? null;
   const missing = new Set(seconds.lastSecond?.missing ?? []);
