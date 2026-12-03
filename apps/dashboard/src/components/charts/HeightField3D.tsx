@@ -49,9 +49,9 @@ interface Props {
   tone?: SurfaceTone;
 }
 
-/** 그래프 좌표(x, y, z: 모두 0~1)를 장면 좌표로. 장면은 y가 위, 좌판 앞이 z = -0.5다 */
+/** 그래프 좌표(x, y, z: 모두 0~1)를 장면 좌표로. 음각이므로 z = 0이 좌판 윗면(HEIGHT_SCALE), 압력이 클수록 아래(0)로 파인다 */
 const at = (x: number, y: number, z: number) =>
-  new THREE.Vector3(x - 0.5, z * HEIGHT_SCALE, y - 0.5);
+  new THREE.Vector3(x - 0.5, (1 - z) * HEIGHT_SCALE, y - 0.5);
 
 function text(content: string, className: string, pos: THREE.Vector3) {
   const div = document.createElement("div");
@@ -87,7 +87,7 @@ function buildAxes(tone: SurfaceTone): THREE.Group {
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), pane);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -0.001;
+  floor.position.y = -0.002;
   const front = new THREE.Mesh(new THREE.PlaneGeometry(1, HEIGHT_SCALE), pane);
   front.position.set(0, HEIGHT_SCALE / 2, -0.5);
   const left = new THREE.Mesh(new THREE.PlaneGeometry(1, HEIGHT_SCALE), pane);
@@ -97,8 +97,8 @@ function buildAxes(tone: SurfaceTone): THREE.Group {
 
   const grid: THREE.Vector3[] = [];
   for (const t of TICKS) {
-    grid.push(at(t, 0, 0), at(t, 1, 0)); // 바닥: x 눈금
-    grid.push(at(0, t, 0), at(1, t, 0)); // 바닥: y 눈금
+    grid.push(at(t, 0, top), at(t, 1, top)); // 바닥(z = 1): x 눈금
+    grid.push(at(0, t, top), at(1, t, top)); // 바닥(z = 1): y 눈금
     grid.push(at(t, 0, 0), at(t, 0, top)); // 앞 벽: x 눈금
     grid.push(at(0, 0, t), at(1, 0, t)); // 앞 벽: z 눈금
     grid.push(at(0, t, 0), at(0, t, top)); // 왼쪽 벽: y 눈금
@@ -106,27 +106,27 @@ function buildAxes(tone: SurfaceTone): THREE.Group {
   }
   g.add(lines(grid, gridColor));
 
-  // 축은 카메라 쪽 모서리에 둔다(뒤에서 보는 기본 시점에서 숫자가 곡면에 가리지 않게)
-  g.add(lines([at(0, 1, 0), at(1, 1, 0)], AXIS_COLOR.x));
-  g.add(lines([at(1, 0, 0), at(1, 1, 0)], AXIS_COLOR.y));
+  // 축은 카메라 쪽 아래 모서리에 둔다(위에서 내려다볼 때 숫자가 음각 곡면에 가리지 않게)
+  g.add(lines([at(0, 1, top), at(1, 1, top)], AXIS_COLOR.x));
+  g.add(lines([at(1, 0, top), at(1, 1, top)], AXIS_COLOR.y));
   g.add(lines([at(0, 1, 0), at(0, 1, top)], AXIS_COLOR.z));
 
   const tick = "text-[10px] tabular-nums text-slate-400";
   const pad = 0.07;
   for (const t of labelTicks) {
     const s = String(t);
-    g.add(text(s, tick, at(t, 1 + pad, 0)));
-    g.add(text(s, tick, at(1 + pad, t, 0)));
+    g.add(text(s, tick, at(t, 1 + pad, top)));
+    g.add(text(s, tick, at(1 + pad, t, top)));
     g.add(text(s, tick, at(-pad, 1 + pad / 2, t)));
   }
   const title = "text-[12px] font-serif italic whitespace-nowrap";
-  const x = text(short ? "x" : "x  좌 → 우", title, at(0.5, 1 + pad * 2.4, 0));
+  const x = text(short ? "x" : "x  좌 → 우", title, at(0.5, 1 + pad * 2.4, top));
   const y = text(
     short ? "y" : "y  앞 → 뒤",
     title,
-    at(1 + pad * (short ? 2.6 : 4.2), 0.5, 0),
+    at(1 + pad * (short ? 2.6 : 4.2), 0.5, top),
   );
-  const z = text(short ? "z" : "z  압력", title, at(-pad, 1 + pad / 2, 1.18));
+  const z = text(short ? "z" : "z  압력", title, at(-pad, 1 + pad / 2, -0.18));
   x.element.style.color = AXIS_COLOR.x;
   y.element.style.color = AXIS_COLOR.y;
   z.element.style.color = AXIS_COLOR.z;
@@ -183,14 +183,14 @@ export function HeightField3D({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(TONES[tone].background);
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 20);
-    camera.position.set(0.5, 0.95, 1.85);
+    camera.position.set(0.55, 1.15, 1.75);
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0.03, 0.1, 0.03);
+    controls.target.set(0.03, 0.2, 0.03);
     controls.enableDamping = true;
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.7));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-    sun.position.set(-1, 2, 1);
+    sun.position.set(-1.2, 1.8, 0.8);
     scene.add(sun);
     scene.add(buildAxes(tone));
 
@@ -223,7 +223,7 @@ export function HeightField3D({
         depthWrite: false,
       }),
     );
-    shadow.position.y = 0.002;
+    shadow.position.y = -0.001;
     scene.add(shadow);
 
     const wire = new THREE.LineSegments(
@@ -306,7 +306,7 @@ export function HeightField3D({
     const c = new THREE.Color();
     for (let i = 0; i < n * n; i++) {
       const v = Math.min(1, Math.max(0, field[i]));
-      pos.setY(i, v * HEIGHT_SCALE);
+      pos.setY(i, (1 - v) * HEIGHT_SCALE);
       const [r, g, b] = heatRgb(v);
       c.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
       col.setXYZ(i, c.r, c.g, c.b);

@@ -7,7 +7,8 @@ import type { Balance, CenterOfPressure, SensorGrid } from "@/api/live/types";
 import { BackHeatmap, hasBackValues, HeatLegend, SeatHeatmap, toMatrix } from "@/components/charts";
 import { HeightField3D, type SamplePoint } from "@/components/charts/HeightField3D";
 import { PillToggle } from "@/components/ui/PillToggle";
-import { barnesGrid, cellsKey, gridCells, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
+import { cellsKey, gridCells, makeBarnesKernel, sensorAxis } from "@/lib/barnes";
+import { DENT_GRID, gaussDentGrid } from "@/lib/gaussDent";
 import { fitIschial } from "@/lib/ischialFit";
 import { createStoredChoice } from "@/lib/storedChoice";
 
@@ -110,14 +111,14 @@ function Ends({ left, right }: { left: string; right: string }) {
 }
 
 type MapView = "flat" | "surface";
-type SurfaceModel = "barnes" | "ischial";
+type SurfaceModel = "dent" | "ischial";
 const useMapView = createStoredChoice<MapView>("sitsense.pressureMapView", ["flat", "surface"], "flat");
-const useSurfaceModel = createStoredChoice<SurfaceModel>("sitsense.pressureSurfaceModel", ["barnes", "ischial"], "barnes");
+const useSurfaceModel = createStoredChoice<SurfaceModel>("sitsense.pressureSurfaceModel", ["dent", "ischial"], "dent");
 
 /**
  * 압력 분포 카드. 평면은 위에서 본 좌판 지도(Barnes 24×24)와 압력 중심, 센서 자리의 고리를 보이고,
  * 등판에 값이 들어오는 센서가 있으면 그 위에 등판 지도를 작게 보인다(센서 값 카드와 같은 순서).
- * 3D 그래프는 좌판 값을 z축 높이로 세운 곡면과 센서 위치의 점을 보인다.
+ * 3D 그래프는 센서마다 그 값 깊이로 가우시안 자국을 찍은 음각 곡면과 센서 위치의 점을 보인다.
  */
 export function PressureMapPanel({
   grid,
@@ -172,7 +173,7 @@ export function PressureMapPanel({
   );
 }
 
-/** 3D 그래프: Barnes 보간 곡면 또는 좌골 두 개 가우시안 모델(가정) */
+/** 3D 그래프: 센서별 가우시안 자국 곡면 또는 좌골 두 개 가우시안 모델(가정) */
 function PressureSurface({ grid, norm }: { grid: SensorGrid; norm: readonly number[] | null }) {
   const [model, setModel] = useSurfaceModel();
   const matrix = useMemo(() => toMatrix(grid, norm), [grid, norm]);
@@ -180,7 +181,10 @@ function PressureSurface({ grid, norm }: { grid: SensorGrid; norm: readonly numb
   const key = cellsKey(cells);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 칸 목록은 key로 비교한다
   const kernel = useMemo(() => makeBarnesKernel(grid.rows, grid.cols, cells), [grid.rows, grid.cols, key]);
-  const barnes = useMemo(() => (model === "barnes" ? barnesGrid(kernel, matrix, "fade") : null), [model, kernel, matrix]);
+  const dent = useMemo(
+    () => (model === "dent" ? gaussDentGrid(matrix, grid.rows, grid.cols, kernel.cells) : null),
+    [model, matrix, grid.rows, grid.cols, kernel],
+  );
   const fit = useMemo(
     () => (model === "ischial" ? fitIschial(matrix, kernel.n, undefined, kernel.cells) : null),
     [model, matrix, kernel],
@@ -193,12 +197,13 @@ function PressureSurface({ grid, norm }: { grid: SensorGrid; norm: readonly numb
       return { x: xs[c], y: ys[r], v: Number.isFinite(v) ? (v as number) : 0 };
     });
   }, [matrix, grid.rows, grid.cols, kernel]);
-  const field = model === "barnes" ? barnes : (fit?.field ?? null);
+  const field = model === "dent" ? dent : (fit?.field ?? null);
+  const n = model === "dent" ? DENT_GRID : kernel.n;
 
   return (
     <div className="flex flex-col gap-2.5">
       {field ? (
-        <HeightField3D field={field} n={kernel.n} points={points} tone="card" label={`좌판 압력 3D 곡면. 흰 점은 센서 ${kernel.cells.length}개의 값`} />
+        <HeightField3D field={field} n={n} points={points} tone="card" label={`좌판 압력 3D 곡면. 흰 점은 센서 ${kernel.cells.length}개의 값`} />
       ) : (
         <p className="py-10 text-center text-[12px] text-muted">센서 값이 없습니다.</p>
       )}
@@ -209,7 +214,7 @@ function PressureSurface({ grid, norm }: { grid: SensorGrid; norm: readonly numb
           value={model}
           onChange={setModel}
           options={[
-            { value: "barnes", label: "Barnes 보간" },
+            { value: "dent", label: "센서별 가우시안" },
             { value: "ischial", label: "좌골 두 개(가정)" },
           ]}
         />
