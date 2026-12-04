@@ -51,7 +51,7 @@ def loso_evaluation(run: dict, model: str) -> dict:
         "accuracy": round(float(np.mean([f["accuracy"] for f in folds])), 4),
         "macro_f1": round(float(np.mean([f["macro_f1"] for f in folds])), 4),
         "recall": recall,
-        "method": "leave-one-subject-out",
+        "method": run.get("split", "leave-one-subject-out"),
     }
 
 

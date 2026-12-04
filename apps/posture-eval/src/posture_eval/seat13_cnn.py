@@ -18,6 +18,7 @@ maxpool2, flatten, linear(32*5*5 -> 64) ReLU, dropout, linear(64 -> classes).
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -96,10 +97,31 @@ def _torch_net(in_ch: int, n_classes: int):
     )
 
 
-def train(images: np.ndarray, labels: list[str], *, epochs: int = 30, seed: int = 0):
-    """Fit the CNN; returns the exported weights (numpy) and the class order."""
+def resolve_device(device: str = "cpu") -> str:
+    """``auto`` -> ``mps`` (Apple GPU) when PyTorch can use it, else ``cpu``."""
+    if device != "auto":
+        return device
     import torch
 
+    return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def train(
+    images: np.ndarray, labels: list[str], *, epochs: int = 30, seed: int = 0,
+    device: str = "cpu",
+    progress: Callable[[int, int, float], None] | None = None,
+):
+    """Fit the CNN; returns the exported weights (numpy) and the class order.
+
+    ``device`` ``cpu`` (default) is the computation behind every CPU result so far; ``mps``
+    (Apple GPU) or ``auto`` is about 10x faster but not equal digit for digit, so compare
+    settings trained on the same device. The weights come back to the CPU for the export.
+
+    ``progress(epoch, epochs, mean batch loss)`` is called after each epoch (logging only: it
+    reads losses already computed and draws no random numbers)."""
+    import torch
+
+    device = resolve_device(device)
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     classes = [c for c in CLASS_ORDER if c in set(labels)]
@@ -109,14 +131,28 @@ def train(images: np.ndarray, labels: list[str], *, epochs: int = 30, seed: int 
     loss_fn = torch.nn.CrossEntropyLoss()
     x_t = torch.from_numpy(images)
     y_t = torch.from_numpy(y)
-    for _ in range(epochs):
+    on_cpu = device == "cpu"
+    if not on_cpu:
+        net.to(device)
+        x_t, y_t = x_t.to(device), y_t.to(device)
+    for epoch in range(epochs):
         net.train()
+        losses = []
         for idx in np.array_split(rng.permutation(len(y)), max(1, len(y) // 256)):
+            if not on_cpu:
+                idx = torch.from_numpy(idx).to(device)
             opt.zero_grad()
             loss = loss_fn(net(x_t[idx]), y_t[idx])
             loss.backward()
             opt.step()
+            if progress is not None:
+                losses.append(loss.detach())
+        if progress is not None:
+            progress(epoch + 1, epochs, float(torch.stack(losses).mean()))
     net.eval()
+    if not on_cpu:
+        net.to("cpu")
+        x_t = torch.from_numpy(images)
     layers = [m for m in net if hasattr(m, "weight")]
     names = ["c1", "c2", "c3", "f1", "f2"]
     params = {}

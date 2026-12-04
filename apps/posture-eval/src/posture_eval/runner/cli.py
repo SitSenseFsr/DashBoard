@@ -19,14 +19,59 @@ from posture_eval.runner.artifact import export_artifact
 from posture_eval.runner.experiment import run_experiment, summary_rows, write_run
 from posture_eval.seat13 import (
     CLASS_ORDER,
+    V2_RECIPE,
     Seat13Augment,
     fit_all,
+    holdout,
     loso,
     mean_by_model,
     read_recording,
     save_model,
 )
 from posture_eval.seat13_report import build_report, transfer_accuracy
+
+
+def add_augment_args(p: argparse.ArgumentParser) -> None:
+    """Training-set augmentation flags shared by ``seat13`` and ``seat13-cnn``."""
+    a = Seat13Augment()
+    p.add_argument("--no-augment", action="store_true", help="train on real data only")
+    p.add_argument("--no-mirror", action="store_true")
+    p.add_argument("--no-load", action="store_true")
+    p.add_argument("--copies", type=int, default=a.copies)
+    p.add_argument("--seed", type=int, default=a.seed)
+    p.add_argument("--weight-sigma", type=float, default=a.weight_sigma)
+    p.add_argument("--sensor-sigma", type=float, default=a.sensor_sigma)
+    p.add_argument("--dead-prob", type=float, default=a.dead_prob)
+    v2 = p.add_argument_group("augmentation v2 (any of these switches to the v2 engine)")
+    v2.add_argument("--augment-recipe", choices=["v1", "v2"], default="v1",
+                    help="v2: the options chosen on 8-person LOSO (README 2026-12-04); the "
+                    "flags below are added on top")
+    v2.add_argument("--flaky", type=float, default=0.0, metavar="P",
+                    help="chance per copy of a channel lost during part of the recording")
+    v2.add_argument("--ref-jitter", action="store_true",
+                    help="copy's reference from a random 3 s of its upright")
+    v2.add_argument("--intensity", type=float, default=0.0, metavar="W",
+                    help="posture change from upright x U(1-W, 1+W)")
+    v2.add_argument("--mixup", type=float, default=0.0, metavar="P",
+                    help="chance per copy of blending with another training person")
+    v2.add_argument("--gradient", type=float, default=0.0, metavar="SIGMA",
+                    help="front-back log-gain per seat row ~ N(0, SIGMA)")
+    v2.add_argument("--overlap", action="store_true", help="training windows every 0.25 s")
+
+
+def augment_from_args(args: argparse.Namespace) -> Seat13Augment | None:
+    if args.no_augment:
+        return None
+    opts = dict(V2_RECIPE) if args.augment_recipe == "v2" else {}
+    flags = {"flaky_prob": args.flaky, "intensity": args.intensity, "mixup_prob": args.mixup,
+             "gradient_sigma": args.gradient}
+    opts.update({k: v for k, v in flags.items() if v > 0})
+    opts.update({k: True for k in ("ref_jitter", "overlap") if getattr(args, k)})
+    return Seat13Augment(
+        copies=args.copies, mirror=not args.no_mirror, load=not args.no_load, seed=args.seed,
+        weight_sigma=args.weight_sigma, sensor_sigma=args.sensor_sigma,
+        dead_prob=args.dead_prob, **opts,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,10 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
     augment.add_argument("--contact-sigma", type=float, default=d.contact_sigma)
     augment.add_argument("--dropout-rate", type=float, default=d.dropout_rate)
 
-    a = Seat13Augment()
     seat13 = sub.add_parser(
         "seat13",
-        help="leave-one-subject-out on 13-sensor ws-live recordings, training-set augmentation",
+        help="leave-one-subject-out (or --test holdout) on 13-sensor ws-live recordings, "
+        "training-set augmentation",
     )
     seat13.add_argument(
         "--rec", action="append", required=True, metavar="ID=PATH",
@@ -87,15 +132,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     seat13.add_argument("--models", default="random_forest", help="comma-separated, or 'all'")
     seat13.add_argument("--input-config", default="C", choices=["A", "B", "C"])
-    seat13.add_argument("--no-augment", action="store_true", help="train on real data only")
-    seat13.add_argument("--no-mirror", action="store_true")
-    seat13.add_argument("--no-load", action="store_true")
-    seat13.add_argument("--copies", type=int, default=a.copies)
-    seat13.add_argument("--seed", type=int, default=a.seed)
+    add_augment_args(seat13)
+    seat13.add_argument("--test", help="comma-separated IDs: train on the others, test these "
+                        "(holdout) instead of leave-one-subject-out")
+    seat13.add_argument("--jobs", type=int, default=1, help="LOSO folds in parallel")
     seat13.add_argument("--out", type=Path, help="write the per-fold results as JSON")
     seat13.add_argument(
         "--save", type=Path,
-        help="then train the first model on everyone and save it (joblib) for live use",
+        help="then train the first model on everyone (with --test: the training people) and "
+        "save it (joblib) for live use",
     )
 
     export13 = sub.add_parser(
@@ -119,8 +164,10 @@ def build_parser() -> argparse.ArgumentParser:
     cnn.add_argument("--input-config", default="A", choices=["A", "B", "C"],
                      help="A: values only (no Baseline), C: values and change from upright")
     cnn.add_argument("--epochs", type=int, default=30)
-    cnn.add_argument("--no-augment", action="store_true", help="train on real data only")
-    cnn.add_argument("--seed", type=int, default=a.seed)
+    cnn.add_argument("--device", default="cpu", choices=["cpu", "mps", "auto"],
+                     help="PyTorch device; auto = Apple GPU (mps) when available. CPU and GPU "
+                     "results differ slightly: compare settings on the same device")
+    add_augment_args(cnn)
     cnn.add_argument("--out", type=Path, help="write the test results as JSON")
     cnn.add_argument("--export", type=Path, help="posture-server model folder to create")
 
@@ -205,10 +252,17 @@ def run_seat13(args: argparse.Namespace) -> None:
     if len(recordings) < 2:
         raise ValueError("seat13 needs at least 2 subjects")
     models = list(MODELS) if args.models == "all" else args.models.split(",")
-    augment = None if args.no_augment else Seat13Augment(
-        copies=args.copies, mirror=not args.no_mirror, load=not args.no_load, seed=args.seed
-    )
-    rows = loso(recordings, models, augment, args.input_config)
+    augment = augment_from_args(args)
+    test = args.test.split(",") if args.test else []
+    unknown = [s for s in test if s not in recordings]
+    if unknown:
+        raise ValueError(f"--test IDs {unknown} have no --rec")
+    train = {s: r for s, r in recordings.items() if s not in test}
+    if test:
+        rows = holdout(train, {s: recordings[s] for s in test}, models, augment,
+                       args.input_config)
+    else:
+        rows = loso(recordings, models, augment, args.input_config, n_jobs=args.jobs)
     print(f"{'held_out':<10}{'model':<22}{'n_train':>8}{'accuracy':>10}{'macro_f1':>10}  recall")
     for r in rows:
         recall = " ".join(f"{c} {v:.2f}" for c, v in r["recall"].items())
@@ -222,15 +276,16 @@ def run_seat13(args: argparse.Namespace) -> None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "classes": CLASS_ORDER, "input_config": args.input_config,
+            "split": "holdout" if test else "leave-one-subject-out", "train": sorted(train),
             "augment": None if augment is None else augment.__dict__, "folds": rows,
         }
         args.out.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"\nsaved: {args.out}")
     if args.save:
-        estimator, n_train = fit_all(recordings, models[0], augment, args.input_config)
+        estimator, n_train = fit_all(train, models[0], augment, args.input_config)
         save_model(estimator, args.save, model=models[0], input_config=args.input_config,
-                   n_subjects=len(recordings), n_train=n_train, augment=augment)
-        print(f"model trained on all {len(recordings)} subjects ({n_train} samples): {args.save}")
+                   n_subjects=len(train), n_train=n_train, augment=augment)
+        print(f"model trained on {len(train)} subjects ({n_train} samples): {args.save}")
 
 
 def run_seat13_standard(args: argparse.Namespace) -> None:
@@ -254,10 +309,9 @@ def run_seat13_standard(args: argparse.Namespace) -> None:
 
 def run_seat13_cnn(args: argparse.Namespace) -> None:
     import numpy as np
-    from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 
     from posture_eval import seat13_cnn as cnn
-    from posture_eval.seat13 import augment_subject, samples
+    from posture_eval.seat13 import fold_training_set, samples, score
 
     paths = parse_recs(args.rec)
     test = args.test.split(",")
@@ -266,30 +320,23 @@ def run_seat13_cnn(args: argparse.Namespace) -> None:
         raise ValueError(f"--test IDs {unknown} have no --rec")
     train_ids = [s for s in paths if s not in test]
     recordings = {s: read_recording(p) for s, p in paths.items()}
-    augment = None if args.no_augment else Seat13Augment(seed=args.seed)
+    augment = augment_from_args(args)
     layout = cnn.default_layout()
     op = cnn.heatmap_operator(layout)
-    parts = [
-        samples(c)
-        for s in train_ids
-        for c in (augment_subject(recordings[s], augment) if augment else [recordings[s]])
-    ]
-    images = cnn.to_images(np.vstack([x for x, _ in parts]), op, args.input_config)
-    labels = [c for _, ys in parts for c in ys]
-    params, classes = cnn.train(images, labels, epochs=args.epochs, seed=args.seed)
+    x_tr, labels = fold_training_set(recordings, train_ids, augment)
+    images = cnn.to_images(x_tr, op, args.input_config)
+    device = cnn.resolve_device(args.device)
+    params, classes = cnn.train(images, labels, epochs=args.epochs, seed=args.seed,
+                                device=device)
     folds = []
     for s in test:
         x, y = samples(recordings[s])
         pred = cnn.predict(params, classes, cnn.to_images(x, op, args.input_config))
-        present = [c for c in CLASS_ORDER if c in set(y)]
-        folds.append({
-            "held_out": s, "model": "cnn", "n_train": len(labels), "n_test": len(y),
-            "accuracy": float(accuracy_score(y, pred)),
-            "macro_f1": float(f1_score(y, pred, labels=present, average="macro")),
-            "confusion_matrix": confusion_matrix(y, pred, labels=CLASS_ORDER).tolist(),
-        })
+        folds.append(score(s, "cnn", len(labels), y, pred))
         print(f"{s:<8} accuracy {folds[-1]['accuracy']:.3f}  macro_f1 {folds[-1]['macro_f1']:.3f}")
-    run = {"classes": CLASS_ORDER, "input_config": args.input_config, "folds": folds}
+    run = {"classes": CLASS_ORDER, "input_config": args.input_config, "split": "holdout",
+           "train": train_ids, "epochs": args.epochs, "device": device,
+           "augment": None if augment is None else augment.__dict__, "folds": folds}
     print(f"mean     accuracy {np.mean([f['accuracy'] for f in folds]):.3f}")
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

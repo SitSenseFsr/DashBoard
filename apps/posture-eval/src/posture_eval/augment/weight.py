@@ -39,6 +39,8 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import numpy as np
+
 ADC_MAX = 4095
 SAT_LEVEL = 4090  # readings at or above this count as clipped
 CHANNELS = 16
@@ -78,6 +80,18 @@ def to_load(adc: float, rho: float) -> float:
 def to_adc(load: float, rho: float) -> float:
     a = load / (1.0 + load) / rho
     return min(float(ADC_MAX), max(0.0, round(a * ADC_MAX * 2) / 2))  # medians come in 0.5 steps
+
+
+def to_load_array(adc: np.ndarray, rho: float) -> np.ndarray:
+    """``to_load`` on an array (same values, element by element)."""
+    a = np.minimum(np.asarray(adc, dtype=float) / ADC_MAX, 1.0) * rho
+    return a / (1.0 - a)
+
+
+def to_adc_array(load: np.ndarray, rho: float) -> np.ndarray:
+    """``to_adc`` on an array (same values, element by element)."""
+    a = np.asarray(load, dtype=float) / (1.0 + load) / rho
+    return np.clip(np.round(a * ADC_MAX * 2) / 2, 0.0, float(ADC_MAX))
 
 
 def _bilinear_field(rng: random.Random, sigma: float) -> list[float]:
