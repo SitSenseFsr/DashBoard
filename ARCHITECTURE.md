@@ -17,7 +17,7 @@ assets/     루트 README가 쓰는 이미지
 
 - 앱은 다른 앱의 코드를 가져다 쓰지 않는다. 연결이 필요하면 그 앱이 공개한 인터페이스(HTTP API, CLI 등)를 쓴다.
 - 앱의 문서, 설정, 언어별 도구 설정은 그 앱 폴더 안에 둔다. 루트에는 모든 앱에 공통인 것만 둔다.
-- 루트에는 이 문서, README, AGENTS.md 외의 md를 두지 않는다. md를 둘 수 있는 곳은 루트의 이 세 파일, `.github/CONTRIBUTING.md`, `.github/pull_request_template.md`, 앱 폴더 안이다. CI가 이 자리 밖의 md를 실패로 처리한다.
+- 루트에는 이 문서, README와 그 영어판(`README.en.md`), AGENTS.md 외의 md를 두지 않는다. md를 둘 수 있는 곳은 루트의 이 네 파일, `.github/CONTRIBUTING.md`, `.github/pull_request_template.md`, 앱 폴더 안이다. CI가 이 자리 밖의 md를 실패로 처리한다.
 
 ## 새 앱을 만들 때
 
