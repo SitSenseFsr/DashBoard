@@ -140,6 +140,12 @@ assets/      images for the READMEs
 
 The app READMEs, [ARCHITECTURE.md](ARCHITECTURE.md), [AGENTS.md](AGENTS.md) and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) are written in Korean.
 
+## Credits
+
+- **3D avatar:** [X Bot](https://www.mixamo.com/) by Mixamo (Adobe), used as-is from the three.js example file [`Xbot.glb` (r160)](https://github.com/mrdoob/three.js/blob/r160/examples/models/gltf/Xbot.glb) as `apps/dashboard/public/models/xbot.glb`. The postures come from our code rotating its bones.
+- **Anatomical skeleton:** [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science (DBCLS), CC BY-SA 2.1 JP, simplified by us.
+- Details in [`ATTRIBUTION.md`](apps/dashboard/public/models/ATTRIBUTION.md).
+
 ## License
 
 [MIT](LICENSE) © 2026 Team Andante. Participant recordings are not in this repository and are not published.

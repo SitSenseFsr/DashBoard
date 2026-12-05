@@ -145,6 +145,12 @@ assets/      이 README의 이미지
 | `apps/<앱>/README.md` | 앱의 책임 경계, 공개 인터페이스, 실행 방법, 열린 결정 |
 | [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) | 기여 안내 |
 
+## 출처
+
+- **3D 아바타:** [X Bot](https://www.mixamo.com/) by Mixamo(Adobe). three.js 예제 파일 [`Xbot.glb`(r160)](https://github.com/mrdoob/three.js/blob/r160/examples/models/gltf/Xbot.glb)를 그대로 가져와 `apps/dashboard/public/models/xbot.glb`로 쓴다. 자세 움직임은 우리 코드가 뼈를 돌려 만든다.
+- **해부학 골격:** [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science(DBCLS), CC BY-SA 2.1 JP. 우리가 메시를 단순화했다.
+- 자세한 내용은 [`ATTRIBUTION.md`](apps/dashboard/public/models/ATTRIBUTION.md)에 있다.
+
 ## 라이선스
 
 [MIT](LICENSE) © 2026 Team Andante. 참가자 녹화 데이터는 이 저장소에 없고 공개하지 않는다.
