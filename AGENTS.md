@@ -18,7 +18,7 @@
 
 ## md 파일을 만들기 전에 확인한다
 
-루트에는 `ARCHITECTURE.md`, `README.md`, `AGENTS.md`만 둔다. 루트에 `CLAUDE.md` 같은 도구별 지침 파일을 만들지 않는다. 지침은 이 파일에 쓴다.
+루트에는 `ARCHITECTURE.md`, `README.md`와 영어판 `README.en.md`, `AGENTS.md`만 둔다. README를 고치면 영어판도 같이 고친다. 루트에 `CLAUDE.md` 같은 도구별 지침 파일을 만들지 않는다. 지침은 이 파일에 쓴다.
 
 앱 폴더의 `AGENTS.md`는 실행 명령이 생길 때 만든다. 루트 `AGENTS.md`는 모든 에이전트 세션에 들어가고, 앱 폴더의 `AGENTS.md`는 에이전트가 그 폴더의 파일을 읽을 때나 그 폴더에서 세션을 시작할 때 들어간다. 앱 README에 없는 내용만 적는다.
 

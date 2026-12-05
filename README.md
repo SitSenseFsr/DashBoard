@@ -2,6 +2,8 @@
 
 <img src="assets/logo.png" width="440" alt="SitSense 로고. 모서리를 깎은 금속판에 청록 회로선으로 S를 새긴 마크와 SITSENSE 글자">
 
+[English](README.en.md) · **한국어**
+
 좌판과 등받이의 FSR 압력센서로 착석 자세 7가지를 가리고,<br>
 바르지 않은 자세가 오래 이어지면 웹 대시보드로 알린다.
 
@@ -146,6 +148,13 @@ assets/      이 README의 이미지
 ## 라이선스
 
 [MIT](LICENSE) © 2026 Team Andante. 참가자 녹화 데이터는 이 저장소에 없고 공개하지 않는다.
+
+MIT는 우리가 만든 코드와 문서에만 적용된다. 대시보드가 쓰는 3D 모델은 각 원작자의 조건을 따른다(출처는 [`apps/dashboard/public/models/ATTRIBUTION.md`](apps/dashboard/public/models/ATTRIBUTION.md)).
+
+| 파일 | 원작자 | 조건 |
+| --- | --- | --- |
+| `apps/dashboard/public/models/skeleton.glb` | BodyParts3D, © DBCLS | CC BY-SA 2.1 JP. 출처 표기, 고쳐 배포하면 같은 라이선스 |
+| `apps/dashboard/public/models/xbot.glb` | Mixamo(Adobe) X Bot, three.js 예제에서 받음 | Adobe 약관. 앱 안에서 쓰는 것은 되지만 원본 파일 단독 재배포는 금지라, 저장소를 공개하기 전에 바꿔야 한다(이슈 #38) |
 
 ---
 
