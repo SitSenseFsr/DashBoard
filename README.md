@@ -1,10 +1,6 @@
 <div align="center">
 
-<img src="assets/icon.svg" width="72" height="72" alt="">
-
-# SitSense
-
-**압력센서 17개로 앉은 자세를 읽는 스마트 의자**
+<img src="assets/logo.png" width="440" alt="SitSense 로고. 모서리를 깎은 금속판에 청록 회로선으로 S를 새긴 마크와 SITSENSE 글자">
 
 좌판과 등받이의 FSR 압력센서로 착석 자세 7가지를 가리고,<br>
 바르지 않은 자세가 오래 이어지면 웹 대시보드로 알린다.
@@ -13,6 +9,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-SQLite-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-Three.js-000000?logo=nextdotjs&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-PyTorch-F7931E?logo=scikitlearn&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-3b82f6)
 
 <img src="assets/dashboard-live.gif" width="840" alt="대시보드 실시간 화면. 센서 값이 바뀌면 3D 아바타가 기울고 지금 자세 카드의 문구가 바뀐다">
 
@@ -33,17 +30,23 @@
 
 ## 의자
 
+<p align="center">
+  <img src="assets/chair-seat-back.jpg" width="560" alt="센서를 붙인 의자 전체. 등받이 흰 폼에 FSR 4개가 2×2로, 좌판 흰 폼에 FSR 13개가 붙어 있고 선이 의자 옆으로 내려간다">
+  <br>
+  <sub><b>센서를 붙인 의자.</b> 등받이에 FSR 4개(2×2), 좌판에 13개를 붙였다. 선은 의자 옆으로 내려와 측정 회로로 간다.</sub>
+</p>
+
 <table>
   <tr>
     <td width="25%"><img src="assets/chair-dashboard-live.jpg" alt="센서를 깐 의자에 다리를 꼬고 앉은 사람과, 책상 위 노트북의 대시보드에서 같은 자세로 다리를 꼰 3D 아바타"></td>
     <td width="25%"><img src="assets/seat13-sensors.jpg" alt="의자 좌판 위 흰 폼에 붙인 정사각형 FSR 센서 13개. 뒤쪽에 3개, 왼쪽과 오른쪽에 4개씩, 가운데에 2개가 있다"></td>
-    <td width="25%"><img src="assets/chair-wiring-back.jpg" alt="의자 뒤 벤치에 놓인 브레드보드. 여러 색 점퍼선이 의자 좌판 쪽으로 이어진다"></td>
+    <td width="25%"><img src="assets/back4-sensors.jpg" alt="등받이 흰 폼에 붙인 정사각형 FSR 센서 4개. 위아래 두 줄, 좌우 두 개씩이고 선은 양옆으로 나간다"></td>
     <td width="25%"><img src="assets/breadboard-wiring.jpg" alt="브레드보드 배선을 가까이에서 본 모습. ESP32 보드와 MUX 모듈, 풀다운 저항, 센서로 가는 점퍼선이 보인다"></td>
   </tr>
   <tr>
     <td valign="top"><b>실제로 앉아 본 모습</b><br><sub>다리를 꼬면 아바타도 따라 꼬고 "지금 자세" 카드가 알린다.</sub></td>
     <td valign="top"><b>좌판 FSR 13개</b><br><sub>앞에서 내려다본 모습, 위가 등받이 쪽. 배치는 <a href="apps/posture-server/README.md"><code>posture-server</code></a></sub></td>
-    <td valign="top"><b>의자 뒤 측정 회로</b><br><sub>좌판 센서 선이 의자 옆으로 내려와 브레드보드에 꽂힌다.</sub></td>
+    <td valign="top"><b>등받이 FSR 4개</b><br><sub>2×2로 붙였다. 위가 어깨 쪽이다. 자리는 <a href="apps/seat-firmware/README.md"><code>seat-firmware</code></a></sub></td>
     <td valign="top"><b>ESP32 + MUX 2개</b><br><sub>센서마다 분압 저항, CD74HC4067로 채널을 돌려 읽는다. 회로는 <a href="apps/seat-firmware/README.md"><code>seat-firmware</code></a></sub></td>
   </tr>
 </table>
@@ -70,21 +73,18 @@
 
 ## 동작 방식
 
-```mermaid
-flowchart LR
-    FSR["FSR 17개<br/>좌판 13 · 등받이 4"] --> ESP["seat-firmware<br/>ESP32 · MUX 2개"]
-    ESP -- "USB 시리얼<br/>20Hz 프레임" --> SRV["posture-server<br/>FastAPI · SQLite"]
-    SRV -- "WebSocket · REST" --> WEB["dashboard<br/>Next.js · 3D 뷰"]
-    SRV -- "녹화 · 특징 내보내기" --> EVAL["posture-eval<br/>학습 · 평가"]
-    EVAL -- "모델 폴더" --> SRV
-```
+<p align="center">
+  <img src="assets/pipeline.png" width="100%" alt="SitSense 동작 구조도. 위 줄은 1초마다 도는 실시간 추론이다. (a) 등받이 FSR 4개와 좌판 FSR 13개, (b) MUX 2개와 ESP32가 약 20Hz로 측정, (c) 앉고 처음 3초의 기준 x_ref와 지금 값 x로 변화 d를 만듦, (d) Random Forest 등 모델이 7가지 자세 중 하나를 고르고 최근 5번 다수결로 확정, (e) 대시보드에 그리고 이탈이 30초 넘게 이어지면 알림. 아래 줄은 오프라인 학습이다. 녹화, 데이터 증강, 학습, 처음 보는 2명으로 시험(94.0%), 모델 폴더를 거쳐 서버로 올라간다">
+</p>
+
+<sub><b>그림 1.</b> 위 줄은 1초마다 도는 실시간 추론, 아래 줄은 오프라인 학습이다. (a)와 (c)의 압력은 시험 참가자 한 명이 오른쪽으로 기울었을 때의 실제 녹화 값(자세별 중앙값)이고, (b)의 선은 같은 참가자의 녹화 일부다. (c)의 <code>d</code>는 파란색이 기준보다 덜 눌린 곳, 빨간색이 더 눌린 곳이다. (d)의 다수결 칸은 동작을 보이려는 예시다.</sub>
 
 1. **측정.** ESP32가 MUX 2개로 채널을 돌며 12bit ADC로 FSR 값을 읽어 USB로 보낸다.
 2. **판단.** 서버가 1초 동안의 프레임을 모아 착석 여부와 자세를 정하고, 이탈이 이어진 시간을 세어 알림을 켠다. 모든 1초 기록은 SQLite에 남는다.
 3. **표시.** 대시보드가 WebSocket으로 받은 값을 3D 아바타, 좌판 압력 지도, 최근 60분 착석 습관으로 그린다.
 4. **학습.** 참가자 녹화로 모델을 학습하고 처음 보는 사람으로 시험한 뒤, 서버가 읽는 모델 폴더로 내보낸다.
 
-앱끼리는 위 화살표의 공개 인터페이스로만 연결되고 서로의 코드를 import하지 않는다. 자세한 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)에 있다.
+앱끼리는 그림의 화살표에 있는 공개 인터페이스로만 연결되고 서로의 코드를 import하지 않는다. 자세한 규칙은 [ARCHITECTURE.md](ARCHITECTURE.md)에 있다.
 
 ## 모델 성능
 
@@ -142,6 +142,10 @@ assets/      이 README의 이미지
 | [AGENTS.md](AGENTS.md) | 이 저장소에서 작업하는 에이전트를 위한 안내 |
 | `apps/<앱>/README.md` | 앱의 책임 경계, 공개 인터페이스, 실행 방법, 열린 결정 |
 | [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) | 기여 안내 |
+
+## 라이선스
+
+[MIT](LICENSE) © 2026 Team Andante. 참가자 녹화 데이터는 이 저장소에 없고 공개하지 않는다.
 
 ---
 
