@@ -35,20 +35,16 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/chair-dashboard-live.jpg" alt="센서를 깐 의자에 다리를 꼬고 앉은 사람과, 책상 위 노트북의 대시보드에서 같은 자세로 다리를 꼰 3D 아바타"></td>
-    <td width="50%"><img src="assets/seat13-sensors.jpg" alt="의자 좌판 위 흰 폼에 붙인 정사각형 FSR 센서 13개. 뒤쪽에 3개, 왼쪽과 오른쪽에 4개씩, 가운데에 2개가 있다"></td>
+    <td width="25%"><img src="assets/chair-dashboard-live.jpg" alt="센서를 깐 의자에 다리를 꼬고 앉은 사람과, 책상 위 노트북의 대시보드에서 같은 자세로 다리를 꼰 3D 아바타"></td>
+    <td width="25%"><img src="assets/seat13-sensors.jpg" alt="의자 좌판 위 흰 폼에 붙인 정사각형 FSR 센서 13개. 뒤쪽에 3개, 왼쪽과 오른쪽에 4개씩, 가운데에 2개가 있다"></td>
+    <td width="25%"><img src="assets/chair-wiring-back.jpg" alt="의자 뒤 벤치에 놓인 브레드보드. 여러 색 점퍼선이 의자 좌판 쪽으로 이어진다"></td>
+    <td width="25%"><img src="assets/breadboard-wiring.jpg" alt="브레드보드 배선을 가까이에서 본 모습. ESP32 보드와 MUX 모듈, 풀다운 저항, 센서로 가는 점퍼선이 보인다"></td>
   </tr>
   <tr>
-    <td><b>실제로 앉아 본 모습.</b> 다리를 꼬고 앉으면 아바타도 같은 자세가 되고 "지금 자세" 카드가 다리 꼬기를 알린다.</td>
-    <td><b>좌판 FSR 13개.</b> 의자 앞에서 내려다본 모습이고 위가 등받이 쪽이다. 배치와 채널 번호는 <a href="apps/posture-server/README.md"><code>posture-server</code></a>에 있다.</td>
-  </tr>
-  <tr>
-    <td><img src="assets/chair-wiring-back.jpg" alt="의자 뒤 벤치에 놓인 브레드보드. 여러 색 점퍼선이 의자 좌판 쪽으로 이어진다"></td>
-    <td><img src="assets/breadboard-wiring.jpg" alt="브레드보드 배선을 가까이에서 본 모습. ESP32 보드와 MUX 모듈, 풀다운 저항, 센서로 가는 점퍼선이 보인다"></td>
-  </tr>
-  <tr>
-    <td><b>의자 뒤의 측정 회로.</b> 좌판 센서의 선이 의자 옆으로 내려와 브레드보드에 꽂힌다.</td>
-    <td><b>ESP32 + MUX 2개.</b> 센서마다 분압 저항을 달고 CD74HC4067로 채널을 돌려 읽는다. 회로는 <a href="apps/seat-firmware/README.md"><code>seat-firmware</code></a>에 있다.</td>
+    <td valign="top"><b>실제로 앉아 본 모습</b><br><sub>다리를 꼬면 아바타도 따라 꼬고 "지금 자세" 카드가 알린다.</sub></td>
+    <td valign="top"><b>좌판 FSR 13개</b><br><sub>앞에서 내려다본 모습, 위가 등받이 쪽. 배치는 <a href="apps/posture-server/README.md"><code>posture-server</code></a></sub></td>
+    <td valign="top"><b>의자 뒤 측정 회로</b><br><sub>좌판 센서 선이 의자 옆으로 내려와 브레드보드에 꽂힌다.</sub></td>
+    <td valign="top"><b>ESP32 + MUX 2개</b><br><sub>센서마다 분압 저항, CD74HC4067로 채널을 돌려 읽는다. 회로는 <a href="apps/seat-firmware/README.md"><code>seat-firmware</code></a></sub></td>
   </tr>
 </table>
 
@@ -110,11 +106,15 @@ flowchart LR
 하드웨어 없이 샘플 착석자로 서버와 대시보드를 띄운다. [uv](https://docs.astral.sh/uv/)와 Node.js가 필요하다.
 
 ```bash
-cd apps/posture-server && uv sync && uv run posture-server serve --source mock --layout seeds/sensor_layout_seat13.json
-```
+# 터미널 1: 서버(http://127.0.0.1:8000)
+cd apps/posture-server
+uv sync
+uv run posture-server serve --source mock --layout seeds/sensor_layout_seat13.json
 
-```bash
-cd apps/dashboard && npm install && npm run dev
+# 터미널 2: 대시보드(http://localhost:3000)
+cd apps/dashboard
+npm install
+npm run dev
 ```
 
 http://localhost:3000 을 열면 된다. 실제 의자를 USB로 연결했으면 서버를 `--source mock` 없이 띄운다. 포트 지정, 모델 폴더, 녹화 재생은 각 앱 README의 "실행 방법"에 있다.
