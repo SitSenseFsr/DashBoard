@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="243" viewBox="0 0 860 243" font-family="'Times New Roman', Times, 'Nanum Myeongjo', 'AppleMyungjo', 'Noto Serif KR', serif">
+<rect width="860" height="243" fill="#fff"/>
+<line x1="30" y1="30" x2="830" y2="30" stroke="#111" stroke-width="1.6"/>
+<text x="40" y="62" font-size="15" text-anchor="start" font-weight="bold" font-style="normal" fill="#111">Input</text>
+<text x="262" y="56" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">P0</text>
+<text x="262" y="72" font-size="10.5" text-anchor="middle" font-weight="normal" font-style="normal" fill="#6b6b6b">Upright</text>
+<text x="340" y="56" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">P1</text>
+<text x="340" y="72" font-size="10.5" text-anchor="middle" font-weight="normal" font-style="normal" fill="#6b6b6b">Lean forward</text>
+<text x="418" y="56" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">P2</text>
+<text x="418" y="72" font-size="10.5" text-anchor="middle" font-weight="normal" font-style="normal" fill="#6b6b6b">Lean back</text>
+<text x="496" y="56" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">P3</text>
+<text x="496" y="72" font-size="10.5" text-anchor="middle" font-weight="normal" font-style="normal" fill="#6b6b6b">Lean left</text>
+<text x="574" y="56" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">P4</text>
+<text x="574" y="72" font-size="10.5" text-anchor="middle" font-weight="normal" font-style="normal" fill="#6b6b6b">Lean right</text>
+<text x="652" y="56" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">XR</text>
+<text x="652" y="72" font-size="10.5" text-anchor="middle" font-weight="normal" font-style="normal" fill="#6b6b6b">R. leg crossed</text>
+<text x="730" y="56" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">XL</text>
+<text x="730" y="72" font-size="10.5" text-anchor="middle" font-weight="normal" font-style="normal" fill="#6b6b6b">L. leg crossed</text>
+<text x="808" y="62" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">Mean</text>
+<line x1="30" y1="84" x2="830" y2="84" stroke="#111" stroke-width="1.0"/>
+<text x="40" y="104" font-size="15" text-anchor="start" font-weight="normal" font-style="normal" fill="#111">Seat only (13 ch)</text>
+<text x="262" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">93.8</text>
+<text x="340" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">54.3</text>
+<text x="418" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">66.7</text>
+<text x="496" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">65.3</text>
+<text x="574" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">63.2</text>
+<text x="652" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">87.5</text>
+<text x="730" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">96.7</text>
+<text x="808" y="104" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#111">75.3</text>
+<rect x="30" y="115" width="800" height="28" fill="#e8f1fb"/>
+<text x="40" y="134" font-size="15" text-anchor="start" font-weight="normal" font-style="normal" fill="#111">Seat + backrest (17 ch)</text>
+<text x="262" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">97.1</text>
+<text x="340" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">76.8</text>
+<text x="418" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">98.5</text>
+<text x="496" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">85.7</text>
+<text x="574" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">76.0</text>
+<text x="652" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">98.1</text>
+<text x="730" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">97.8</text>
+<text x="808" y="134" font-size="15" text-anchor="middle" font-weight="bold" font-style="normal" fill="#111">90.0</text>
+<line x1="30" y1="145" x2="830" y2="145" stroke="#111" stroke-width="0.5"/>
+<text x="40" y="167" font-size="15" text-anchor="start" font-weight="normal" font-style="italic" fill="#111">Δ</text>
+<text x="262" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+3.3</text>
+<text x="340" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+22.5</text>
+<text x="418" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+31.8</text>
+<text x="496" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+20.4</text>
+<text x="574" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+12.8</text>
+<text x="652" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+10.6</text>
+<text x="730" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+1.1</text>
+<text x="808" y="167" font-size="15" text-anchor="middle" font-weight="normal" font-style="normal" fill="#1a7f37">+14.6</text>
+<line x1="30" y1="179" x2="830" y2="179" stroke="#111" stroke-width="1.6"/>
+<text x="30" y="207" font-size="14" fill="#111"><tspan font-weight="bold">Table 2.</tspan> Effect of the backrest channels: per-posture recall (%). Input C, mean of the four models.</text>
+<text x="30" y="227" font-size="13" text-anchor="start" font-weight="normal" font-style="normal" fill="#6b6b6b">Recall is the share of windows in that posture that were classified correctly.</text>
+</svg>
