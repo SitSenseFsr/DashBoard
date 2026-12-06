@@ -90,19 +90,32 @@ The apps talk only through the public interfaces shown by the arrows and never i
 
 ## Results
 
-Trained on 8 people and tested on 2 people left out of training (U16, U17). All 17 channels are used: 13 on the seat and 4 on the backrest. Input A uses only the current pressure; input C adds the change from the baseline.
+Trained on 8 people and tested on 2 people left out of training (U16, U17). Input A uses only the current pressure; input C adds the change from the baseline. Numbers are the mean and standard deviation of five trainings with augmentation seeds 0 to 4.
 
-| Model | Input A<br><sub>no baseline</sub> | Input C<br><sub>with baseline</sub> |
-| --- | :---: | :---: |
-| Random Forest | 85.6% | **94.6%** |
-| SVM | 77.1% | 82.9% |
-| Decision Tree | 63.0% | 88.1% |
-| Heat-map CNN | 75.3% | 94.4% |
+<p align="center">
+  <img src="assets/results-accuracy_en.svg" width="100%" alt="Table 1. Posture accuracy on two unseen participants. With the 13 seat channels, inputs A and C give Random Forest 73.3% and 89.7%, SVM 57.3% and 67.7%, Decision Tree 56.3% and 72.5%, heat-map CNN 47.0% and 71.5%. With 17 channels including the backrest: Random Forest 85.6% and 94.6%, SVM 77.1% and 82.9%, Decision Tree 63.0% and 88.1%, heat-map CNN 75.3% and 94.4%. Macro-F1 for 17 channels, input C: Random Forest 93.8, SVM 79.2, Decision Tree 85.5, heat-map CNN 93.5">
+</p>
 
-- Mean of five trainings with augmentation seeds 0 to 4. Random Forest with input C ranges from 89.3% to 97.2% across seeds.
-- Before the backrest was added (13 seat channels), the same setup gave 89.7% for Random Forest and 71.5% for the heat-map CNN with input C. Most of the gain is in leaning back and leaning sideways.
+<p align="center">
+  <img src="assets/results-recall_en.svg" width="100%" alt="Table 2. Per-posture recall, input C, mean of four models, from seat only to seat plus backrest: upright 93.8 to 97.1, lean forward 54.3 to 76.8, lean back 66.7 to 98.5, lean left 65.3 to 85.7, lean right 63.2 to 76.0, right leg crossed 87.5 to 98.1, left leg crossed 96.7 to 97.8, mean 75.3 to 90.0">
+</p>
+
+- Adding the 4 backrest sensors improves all four models. Most of the gain is in leaning back and leaning sideways; leaning forward is still the hardest.
+- The server's default model is Random Forest. With input C it ranges from 89.3% to 97.2% across seeds.
 - Training uses data augmentation that mirrors left and right, varies body weight and sensor gain, and simulates dead sensors.
 - Per-experiment tables and discussion are in [`apps/posture-eval`](apps/posture-eval/README.md) (Korean).
+
+<details>
+<summary>Table 1 as text</summary>
+
+| Model | 13 ch A | 13 ch C | 17 ch A | 17 ch C | Macro-F1 (17 ch C) |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| Random Forest | 73.3 ± 2.1 | 89.7 ± 3.3 | 85.6 ± 1.5 | **94.6 ± 3.1** | 93.8 ± 4.1 |
+| SVM | 57.3 ± 10.3 | 67.7 ± 6.7 | 77.1 ± 6.9 | 82.9 ± 3.1 | 79.2 ± 3.2 |
+| Decision Tree | 56.3 ± 11.1 | 72.5 ± 3.3 | 63.0 ± 9.7 | 88.1 ± 6.0 | 85.5 ± 7.5 |
+| Heat-map CNN | 47.0 ± 3.3 | 71.5 ± 3.0 | 75.3 ± 9.7 | 94.4 ± 2.2 | 93.5 ± 3.2 |
+
+</details>
 
 ## Quick start
 
