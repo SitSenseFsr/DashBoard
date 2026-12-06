@@ -24,7 +24,7 @@ Recorded with the server's sample sitter (<code>--source mock</code>, 13-sensor 
 
 | Sensors | Postures | Participants | Best accuracy |
 | :---: | :---: | :---: | :---: |
-| **17**<br><sub>seat 13 · backrest 4</sub> | **7**<br><sub>upright + 6 deviations</sub> | **10**<br><sub>8 train · 2 test</sub> | **94.0%**<br><sub>Random Forest, 2 unseen people</sub> |
+| **17**<br><sub>seat 13 · backrest 4</sub> | **7**<br><sub>upright + 6 deviations</sub> | **10**<br><sub>8 train · 2 test</sub> | **94.6%**<br><sub>Random Forest, 2 unseen people</sub> |
 
 - **One line from sensor to screen.** The ESP32 streams FSR readings at 20 Hz, the server decides the posture every second, and the dashboard draws it right away as a 3D avatar and a pressure map.
 - **A personal baseline absorbs body differences.** The first seconds of upright sitting become the baseline, and the posture is judged by how far the pressure moves away from that person's own normal. People without a baseline get a standard baseline built from the training participants.
@@ -90,16 +90,17 @@ The apps talk only through the public interfaces shown by the arrows and never i
 
 ## Results
 
-Trained on 8 people and tested on 2 people left out of training (U16, U17). Input A uses only the current pressure; input C adds the change from the baseline.
+Trained on 8 people and tested on 2 people left out of training (U16, U17). All 17 channels are used: 13 on the seat and 4 on the backrest. Input A uses only the current pressure; input C adds the change from the baseline.
 
 | Model | Input A<br><sub>no baseline</sub> | Input C<br><sub>with baseline</sub> |
 | --- | :---: | :---: |
-| Random Forest | 73.8% | **94.0%** |
-| SVM | 72.6% | 70.6% |
-| Decision Tree | 67.5% | 67.9% |
-| Heat-map CNN | 56.7% | 74.6% |
+| Random Forest | 85.6% | **94.6%** |
+| SVM | 77.1% | 82.9% |
+| Decision Tree | 63.0% | 88.1% |
+| Heat-map CNN | 75.3% | 94.4% |
 
-- Augmentation seed 0. Random Forest with input C varies from 85.7% to 94.0% across seeds.
+- Mean of five trainings with augmentation seeds 0 to 4. Random Forest with input C ranges from 89.3% to 97.2% across seeds.
+- Before the backrest was added (13 seat channels), the same setup gave 89.7% for Random Forest and 71.5% for the heat-map CNN with input C. Most of the gain is in leaning back and leaning sideways.
 - Training uses data augmentation that mirrors left and right, varies body weight and sensor gain, and simulates dead sensors.
 - Per-experiment tables and discussion are in [`apps/posture-eval`](apps/posture-eval/README.md) (Korean).
 
