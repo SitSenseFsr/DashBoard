@@ -26,8 +26,10 @@ export class ApiError extends Error {
 
 export function apiBase(wsUrl: string): string {
   try {
-    const u = new URL(wsUrl);
-    u.protocol = u.protocol === "wss:" ? "https:" : "http:";
+    // "/ws/live"처럼 경로만 주면 지금 페이지 주소 기준으로 푼다(한 주소로 같이 내보내는 배포).
+    const u = new URL(wsUrl, typeof window === "undefined" ? undefined : window.location.href);
+    if (u.protocol === "wss:") u.protocol = "https:";
+    else if (u.protocol === "ws:") u.protocol = "http:";
     return u.origin;
   } catch {
     return "http://127.0.0.1:8000";
